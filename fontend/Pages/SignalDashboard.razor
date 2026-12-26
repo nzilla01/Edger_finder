@@ -1,0 +1,508 @@
+@page "/signal"
+@using System.Globalization
+@implements IAsyncDisposable
+@inject MarketDataClient Data
+
+<PageTitle>Weekly divergence | Edge Finder</PageTitle>
+
+<div class="dashboard">
+    <header class="dashboard-header">
+        <a class="brand" href="/">
+            <span class="brand-mark">E</span>
+            <span>EDGE<span class="brand-light">FINDER</span></span>
+        </a>
+        <nav class="primary-nav" aria-label="Main navigation">
+            <NavLink href="/" Match="NavLinkMatch.All" class="primary-nav-link">Overview</NavLink>
+            <NavLink href="/signal" class="primary-nav-link">Pair signal</NavLink>
+        </nav>
+        <div class="header-meta">
+            <span class="live-dot @(IsConnected ? "is-connected" : ErrorMessage is not null ? "is-offline" : "is-loading")"></span>
+            <span>@(IsConnected ? "API CONNECTED" : ErrorMessage is not null ? "API OFFLINE" : "CONNECTING TO API")</span>
+        </div>
+    </header>
+
+    <main>
+        <section class="intro">
+            <div>
+                <p class="eyebrow">WEEKLY CURRENCY DIVERGENCE</p>
+                <h1>Currency <span>pair signal.</span></h1>
+                <p class="intro-copy">Compare release and policy scores using a fixed weekly cut-off.</p>
+            </div>
+            <button class="refresh-button" @onclick="LoadDashboardAsync" disabled="@IsLoading">
+                <span class="refresh-icon">↻</span>
+                @(IsLoading ? "Refreshing…" : "Refresh data")
+            </button>
+        </section>
+
+        <section class="week-control" aria-label="Selected signal week">
+            <label for="signal-week">Selected week</label>
+            <select id="signal-week" value="@SelectedWeekStart" @onchange="OnWeekChanged">
+                @foreach (var week in WeekStarts)
+                {
+                    <option value="@week.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)">
+                        Week of @week.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)
+                    </option>
+                }
+            </select>
+            <span>
+                Cut-off: Monday 00:00 UTC · Daily data refresh: 00:00 UTC
+                @if (LastUpdatedUtc is DateTimeOffset lastUpdated)
+                {
+                    <text> · Last updated @lastUpdated.ToString("dd MMM yyyy HH:mm 'UTC'", CultureInfo.InvariantCulture)</text>
+                }
+            </span>
+            <p>
+                Scores use releases dated in the 90 days before the selected week and exclude all events on or after its cut-off.
+                Daily refreshes reload the latest stored data, including revisions to earlier actual figures.
+            </p>
+        </section>
+
+        @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+        {
+            <div class="error-banner" role="alert">
+                <strong>Could not load signal data.</strong>
+                <span>@ErrorMessage</span>
+                <span>Check that the Python API is running at @Data.BaseAddress.</span>
+            </div>
+        }
+
+        @if (IsLoading && Events.Count == 0)
+        {
+            <p class="pair-loading" role="status">Loading 90-day release history, policy data, and Treasury yields.</p>
+        }
+
+        <section class="pair-panel weekly-panel" aria-label="Weekly setups">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">TOP THREE NON-OVERLAPPING PAIRS</p>
+                    <h2>Weekly setups</h2>
+                </div>
+                <span class="result-count">@Analysis.Setups.Count SETUPS</span>
+            </div>
+            <p class="pair-report-note">
+                Setups are selected by largest raw currency-score gap. Buy the stronger currency and sell the weaker one; pair names stay in normal market order.
+            </p>
+
+            <article class="gold-signal-card" aria-label="Gold XAUUSD weekly signal">
+                <div class="gold-signal-heading">
+                    <div>
+                        <p class="eyebrow">CROSS-ASSET SIGNAL</p>
+                        <h3>XAUUSD · Gold</h3>
+                    </div>
+                    <div class="gold-signal-badges">
+                        <span class="bias-label @ScoreClass(Analysis.GoldSignal.Score)" style="@ScoreStyle(Analysis.GoldSignal.Score)">
+                            @Analysis.GoldSignal.Bias
+                        </span>
+                        @if (Analysis.GoldSignal.WatchOnly)
+                        {
+                            <span class="quality-grade grade-c">WATCH ONLY</span>
+                        }
+                    </div>
+                </div>
+                <div class="gold-signal-grid">
+                    <div>
+                        <span class="gold-metric-label">Score</span>
+                        <strong class="gold-score @ScoreClass(Analysis.GoldSignal.Score)" style="@ScoreStyle(Analysis.GoldSignal.Score)">
+                            @FormatScore(Analysis.GoldSignal.Score)
+                        </strong>
+                    </div>
+                    <div>
+                        <span class="gold-metric-label">2Y · DGS2</span>
+                        <strong>@FormatScore(Analysis.GoldSignal.TwoYear?.Score)</strong>
+                        <small>@FormatYieldLevel(Analysis.GoldSignal.TwoYear?.LatestValue) · 5-day Δ @FormatYieldChange(Analysis.GoldSignal.TwoYear?.FiveDayChange)</small>
+                    </div>
+                    <div>
+                        <span class="gold-metric-label">10Y · DGS10</span>
+                        <strong>@FormatScore(Analysis.GoldSignal.TenYear?.Score)</strong>
+                        <small>@FormatYieldLevel(Analysis.GoldSignal.TenYear?.LatestValue) · 5-day Δ @FormatYieldChange(Analysis.GoldSignal.TenYear?.FiveDayChange)</small>
+                    </div>
+                    <div>
+                        <span class="gold-metric-label">USD contribution</span>
+                        <strong>@FormatScore(Analysis.GoldSignal.UsdContribution)</strong>
+                    </div>
+                    <div>
+                        <span class="gold-metric-label">Real yield · DFII10</span>
+                        <strong>@Analysis.GoldSignal.RealYieldCheck</strong>
+                        <small>@FormatYieldLevel(Analysis.GoldSignal.RealYield?.LatestValue) · 5-day Δ @FormatYieldChange(Analysis.GoldSignal.RealYield?.FiveDayChange)</small>
+                    </div>
+                </div>
+                <p class="gold-signal-explanation">@Analysis.GoldSignal.Explanation</p>
+                <p class="gold-signal-dates">
+                    Data dates — 2Y: @FormatYieldDate(Analysis.GoldSignal.TwoYear?.ObservationDate),
+                    10Y: @FormatYieldDate(Analysis.GoldSignal.TenYear?.ObservationDate),
+                    DFII10: @FormatYieldDate(Analysis.GoldSignal.RealYield?.ObservationDate).
+                    As of @Analysis.GoldSignal.TimestampUtc.ToString("dd MMM yyyy HH:mm 'UTC'", CultureInfo.InvariantCulture).
+                </p>
+            </article>
+
+            @if (Analysis.Setups.Count == 0)
+            {
+                <p class="weekly-empty">No pairs have two scored currency values for this week.</p>
+            }
+            else
+            {
+                <div class="pair-report">
+                    <table class="weekly-table weekly-setup-table">
+                        <caption class="sr-only">The three weekly currency setups ranked by raw score gap</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Pair</th>
+                                <th scope="col">Position</th>
+                                <th scope="col">Score</th>
+                                <th scope="col">Raw gap</th>
+                                <th scope="col">Grade</th>
+                                <th scope="col">Category differences</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var setup in Analysis.Setups)
+                            {
+                                <tr>
+                                    <td>@setup.Pair.BaseCurrency/@setup.Pair.QuoteCurrency</td>
+                                    <td>Buy @setup.BuyCurrency / Sell @setup.SellCurrency</td>
+                                    <td>
+                                        <span class="chip @ScoreClass(setup.Pair.Score)" style="@ScoreStyle(setup.Pair.Score)">
+                                            @FormatScore(setup.Pair.Score)
+                                        </span>
+                                    </td>
+                                    <td>@FormatScore(setup.Pair.RawGap)</td>
+                                    <td>
+                                        <span class="quality-grade grade-@setup.Pair.Grade.ToLowerInvariant()">Grade @setup.Pair.Grade</span>
+                                        @if (setup.Notice is not null)
+                                        {
+                                            <span class="weak-week-note">@setup.Notice</span>
+                                        }
+                                    </td>
+                                    <td>@FormatCategoryDifferences(setup.Pair)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="pair-panel weekly-panel" aria-label="Currency raw scores">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">RAW SCORES BEFORE DIVERGENCE SCALING</p>
+                    <h2>Currency strength ranking</h2>
+                </div>
+                <span class="result-count">8 CURRENCIES · STRONGEST FIRST</span>
+            </div>
+            <p class="pair-report-note">@WindowNote</p>
+            <div class="pair-report">
+                <table class="weekly-table weekly-currency-table">
+                    <caption class="sr-only">Eight currencies ranked by raw score before divergence scaling</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Currency</th>
+                            @foreach (var category in WeeklySignalCalculator.CategoryOrder)
+                            {
+                                <th scope="col">@category</th>
+                            }
+                            <th scope="col">Coverage</th>
+                            <th scope="col">Raw score</th>
+                            <th scope="col">Strength</th>
+                            <th scope="col">Actual + forecast releases</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var currency in Analysis.CurrencyScores)
+                        {
+                            <tr>
+                                <td>@currency.Currency</td>
+                                @foreach (var category in WeeklySignalCalculator.CategoryOrder)
+                                {
+                                    <td>@FormatScore(currency.CategoryScores.GetValueOrDefault(category))</td>
+                                }
+                                <td>@currency.Coverage of 4</td>
+                                <td>
+                                    <span class="chip @ScoreClass(currency.RawScore)" style="@ScoreStyle(currency.RawScore)">
+                                        @FormatScore(currency.RawScore)
+                                    </span>
+                                </td>
+                                <td>@FormatScore(currency.Strength)</td>
+                                <td>@currency.ReleaseCount</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="pair-panel weekly-panel" aria-label="Ranked weekly currency pairs">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">ALL 28 PAIRS</p>
+                    <h2>Ranked macro divergence</h2>
+                </div>
+                <span class="result-count">@Analysis.Pairs.Count PAIRS · TOP SCORE FIRST</span>
+            </div>
+            <p class="pair-report-note">
+                Currency strength is centered on the median raw score and stretched to −10 through +10. Pair score is half the base-minus-quote strength difference.
+            </p>
+            <div class="pair-report">
+                <table class="weekly-table weekly-pair-table">
+                    <caption class="sr-only">All 28 pairs ranked by weekly divergence score</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Pair</th>
+                            <th scope="col">Raw gap</th>
+                            <th scope="col">Score</th>
+                            <th scope="col">Grade</th>
+                            <th scope="col">Coverage</th>
+                            <th scope="col">Bias</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var pair in Analysis.Pairs)
+                        {
+                            <tr>
+                                <td>@pair.BaseCurrency/@pair.QuoteCurrency</td>
+                                <td>@FormatScore(pair.RawGap)</td>
+                                <td>
+                                    <span class="chip @ScoreClass(pair.Score)" style="@ScoreStyle(pair.Score)">
+                                        @FormatScore(pair.Score)
+                                    </span>
+                                </td>
+                                <td><span class="quality-grade grade-@pair.Grade.ToLowerInvariant()">Grade @pair.Grade</span></td>
+                                <td>@pair.BaseCoverage/4 · @pair.QuoteCoverage/4</td>
+                                <td>
+                                    <span class="bias-label @ScoreClass(pair.Score)" style="@ScoreStyle(pair.Score)">
+                                        @pair.Bias
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="pair-method">
+                Importance is 3 for CPI, core inflation, payrolls, employment change, unemployment rate, GDP, retail sales, and PMI; otherwise 1.
+                Recency weight is 0.5^(age in days ÷ 21). Raw currency score averages available Policy (25), Inflation (15), Employment (15), and Growth (15) categories;
+                at least two are required. Policy is 5 × the newest rated stance before the cut-off.
+                Bias: ≥6 Very bullish; ≥2 Bullish; ≤−6 Very bearish; ≤−2 Bearish; otherwise Neutral.
+            </p>
+        </section>
+    </main>
+    <footer>EDGE FINDER <span>·</span> WEEKLY MACRO DIVERGENCE, NOT A TRADE RECOMMENDATION</footer>
+</div>
+
+@code {
+    private List<EconomicEvent> Events { get; set; } = [];
+    private List<CentralBankArticle> News { get; set; } = [];
+    private List<TreasuryYieldObservation> TreasuryYields { get; set; } = [];
+    private string? ErrorMessage { get; set; }
+    private bool IsLoading { get; set; }
+    private bool IsConnected { get; set; }
+    private DateTimeOffset? LastUpdatedUtc { get; set; }
+    private DateTimeOffset CurrentWeekStartUtc { get; set; } =
+        WeeklySignalCalculator.GetWeekStartUtc(DateTimeOffset.UtcNow);
+    private string SelectedWeekStart { get; set; } =
+        WeeklySignalCalculator.GetWeekStartUtc(DateTimeOffset.UtcNow)
+            .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private CancellationTokenSource RolloverCancellation { get; } = new();
+    private Task? RolloverTask { get; set; }
+    private WeeklyAnalysis Analysis { get; set; } = WeeklySignalCalculator.Calculate(
+        Array.Empty<EconomicEvent>(),
+        Array.Empty<CentralBankArticle>(),
+        WeeklySignalCalculator.GetWeekStartUtc(DateTimeOffset.UtcNow));
+
+    private IReadOnlyList<DateTimeOffset> WeekStarts =>
+        WeeklySignalCalculator.GetRecentWeekStarts(DateTimeOffset.UtcNow);
+
+    private DateTimeOffset SelectedCutoff => DateTimeOffset.ParseExact(
+        SelectedWeekStart,
+        "yyyy-MM-dd",
+        CultureInfo.InvariantCulture,
+        DateTimeStyles.AssumeUniversal);
+
+    private string WindowNote
+    {
+        get
+        {
+            var earliestRelease = Events
+                .Select(item => DateTimeOffset.TryParse(
+                    item.Period,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var date) ? date.ToUniversalTime() : (DateTimeOffset?)null)
+                .Where(date => date.HasValue &&
+                    date.Value >= Analysis.WindowStartUtc &&
+                    date.Value < Analysis.CutoffUtc)
+                .Select(date => date!.Value)
+                .DefaultIfEmpty()
+                .Min();
+            var window = $"Lookback: {Analysis.WindowStartUtc.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)} through " +
+                $"{Analysis.CutoffUtc.AddDays(-1).ToString("dd MMM yyyy", CultureInfo.InvariantCulture)}; " +
+                $"cut-off is {Analysis.CutoffUtc.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)} 00:00 UTC.";
+
+            return earliestRelease == default
+                ? $"{window} No stored release was found in this lookback."
+                : $"{window} Earliest stored release in this lookback: {earliestRelease.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)}.";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        RolloverTask = MonitorDailyRefreshAsync(RolloverCancellation.Token);
+        await LoadDashboardAsync();
+    }
+
+    private async Task MonitorDailyRefreshAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var nextRefresh = WeeklySignalCalculator.GetNextDailyRefreshUtc(DateTimeOffset.UtcNow);
+                var delay = nextRefresh - DateTimeOffset.UtcNow;
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, cancellationToken);
+                }
+
+                var newWeekStart = WeeklySignalCalculator.GetWeekStartUtc(DateTimeOffset.UtcNow);
+                await InvokeAsync(async () =>
+                {
+                    if (newWeekStart > CurrentWeekStartUtc)
+                    {
+                        CurrentWeekStartUtc = newWeekStart;
+                        SelectedWeekStart = newWeekStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    }
+
+                    await LoadDashboardAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        RolloverCancellation.Cancel();
+        if (RolloverTask is not null)
+        {
+            await RolloverTask;
+        }
+        RolloverCancellation.Dispose();
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        IsLoading = true;
+        ErrorMessage = null;
+        try
+        {
+            var eventsTask = Data.GetEventsAsync();
+            var newsTask = Data.GetNewsAsync();
+            var yieldsTask = Data.GetYieldsAsync(SelectedCutoff);
+            await Task.WhenAll(eventsTask, newsTask, yieldsTask);
+            Events = await eventsTask;
+            News = await newsTask;
+            TreasuryYields = await yieldsTask;
+            IsConnected = true;
+            LastUpdatedUtc = DateTimeOffset.UtcNow;
+            RecalculateAnalysis();
+        }
+        catch (HttpRequestException exception)
+        {
+            ErrorMessage = exception.Message;
+            IsConnected = false;
+            TreasuryYields = [];
+            RecalculateAnalysis();
+        }
+        catch (System.Text.Json.JsonException exception)
+        {
+            ErrorMessage = $"The API returned data in an unexpected format: {exception.Message}";
+            IsConnected = false;
+            TreasuryYields = [];
+            RecalculateAnalysis();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task OnWeekChanged(ChangeEventArgs args)
+    {
+        if (args.Value is not string value ||
+            !DateOnly.TryParseExact(
+                value,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var weekStart))
+        {
+            return;
+        }
+
+        var selectedWeek = new DateTimeOffset(weekStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        if (selectedWeek > WeeklySignalCalculator.GetWeekStartUtc(DateTimeOffset.UtcNow))
+        {
+            return;
+        }
+
+        SelectedWeekStart = value;
+        await LoadDashboardAsync();
+    }
+
+    private void RecalculateAnalysis() =>
+        Analysis = WeeklySignalCalculator.Calculate(
+            Events,
+            News,
+            SelectedCutoff,
+            treasuryYields: TreasuryYields);
+
+    private static string FormatScore(double? score)
+    {
+        if (score is not double value)
+        {
+            return "No data";
+        }
+
+        var rounded = Math.Round(value, 1, MidpointRounding.AwayFromZero);
+        if (rounded == 0)
+        {
+            rounded = 0;
+        }
+        var formatted = rounded.ToString("F1", CultureInfo.InvariantCulture);
+        return rounded > 0 ? $"+{formatted}" : formatted;
+    }
+
+    private static string ScoreClass(double? score) => score switch
+    {
+        >= 2 => "up",
+        <= -2 => "down",
+        _ => "flat"
+    };
+
+    private static string ScoreStyle(double? score) => score switch
+    {
+        >= 2 => "color: #228B4A;",
+        <= -2 => "color: #c62f3b;",
+        _ => "color: var(--flat);"
+    };
+
+    private static string FormatCategoryDifferences(PairScore pair) =>
+        string.Join(" · ", WeeklySignalCalculator.CategoryOrder.Select(category =>
+            $"{category} {FormatScore(pair.CategoryDifferences.GetValueOrDefault(category))}"));
+
+    private static string FormatYieldChange(double? change) =>
+        change is double value
+            ? $"{value.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture)} pp"
+            : "No data";
+
+    private static string FormatYieldLevel(double? value) =>
+        value is double level
+            ? $"{level.ToString("F2", CultureInfo.InvariantCulture)}%"
+            : "No data";
+
+    private static string FormatYieldDate(DateOnly? date) =>
+        date?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "No data";
+}

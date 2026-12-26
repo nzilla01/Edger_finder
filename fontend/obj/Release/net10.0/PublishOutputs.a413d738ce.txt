@@ -1,0 +1,4 @@
+C:\Users\MY PC\Documents\Edger_finder\fontend\bin\Release\net10.0\publish\wwwroot\index.html
+C:\Users\MY PC\Documents\Edger_finder\fontend\bin\Release\net10.0\publish\fontend.runtimeconfig.json
+C:\Users\MY PC\Documents\Edger_finder\fontend\bin\Release\net10.0\publish\dotnet.js
+C:\Users\MY PC\Documents\Edger_finder\fontend\bin\Release\net10.0\publish\web.config

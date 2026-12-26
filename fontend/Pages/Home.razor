@@ -1,0 +1,520 @@
+﻿@page "/"
+@using System.Globalization
+@inject MarketDataClient Data
+
+<PageTitle>Market dashboard | Edge Finder</PageTitle>
+
+<div class="dashboard">
+    <header class="dashboard-header">
+        <a class="brand" href="/">
+            <span class="brand-mark">E</span>
+            <span>EDGE<span class="brand-light">FINDER</span></span>
+        </a>
+        <nav class="primary-nav" aria-label="Main navigation">
+            <NavLink href="/" Match="NavLinkMatch.All" class="primary-nav-link">Overview</NavLink>
+            <NavLink href="/signal" class="primary-nav-link">Pair signal</NavLink>
+        </nav>
+        <div class="header-meta">
+            <span class="live-dot @(IsConnected ? "is-connected" : ErrorMessage is not null ? "is-offline" : "is-loading")"></span>
+            <span>@(IsConnected ? "API CONNECTED" : ErrorMessage is not null ? "API OFFLINE" : "CONNECTING TO API")</span>
+            <span class="header-divider"></span>
+            <span>@(LastUpdated is null ? "AWAITING DATA" : $"UPDATED {LastUpdated.Value.ToString("HH:mm")}")</span>
+        </div>
+    </header>
+
+    <main>
+        <section class="intro">
+            <div>
+                <p class="eyebrow">YOUR MACRO OVERVIEW</p>
+                <h1>Markets, <span>in context.</span></h1>
+                <p class="intro-copy">Economic releases and central-bank signals, together in one place.</p>
+            </div>
+            <button class="refresh-button" @onclick="LoadDashboardAsync" disabled="@IsLoading">
+                <span class="refresh-icon">↻</span>
+                @(IsLoading ? "Refreshing…" : "Refresh data")
+            </button>
+        </section>
+
+        @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+        {
+            <div class="error-banner" role="alert">
+                <strong>Could not load market data.</strong>
+                <span>@ErrorMessage</span>
+                <span>Check that the Python API is running at @Data.BaseAddress.</span>
+            </div>
+        }
+
+        <section class="metrics" aria-label="Market data summary">
+            <article class="metric-card">
+                <span class="metric-label">ECONOMIC RELEASES</span>
+                <strong>@LatestActualEvents.Count()</strong>
+                <span class="metric-footnote">latest releases with actual values</span>
+            </article>
+            <article class="metric-card">
+                <span class="metric-label">CENTRAL BANK BRIEFINGS</span>
+                <strong>@News.Count</strong>
+                <span class="metric-footnote">published items in your feed</span>
+            </article>
+            <article class="metric-card">
+                <span class="metric-label">CURRENCIES COVERED</span>
+                <strong>@CurrencyCount</strong>
+                <span class="metric-footnote">represented in loaded data</span>
+            </article>
+        </section>
+
+        <section class="scorecard-section" aria-label="Six-month central-bank and release scorecard">
+            <div class="scorecard-heading">
+                <div>
+                    <p class="eyebrow">SIX-MONTH REVIEW · @ScoreWindowLabel</p>
+                    <h2>Central-bank focus vs. release results</h2>
+                    <p>Focus is counted from available central-bank report summaries. Net release score is favorable surprises minus unfavorable surprises; neutral, unknown, and missing results are not scored.</p>
+                    <p class="scorecard-coverage">@ReleaseCoverageNote</p>
+                </div>
+            </div>
+
+            @if (ScorecardCurrencies.Any())
+            {
+                <div class="scorecard-grid">
+                    @foreach (var currency in ScorecardCurrencies)
+                    {
+                        var reports = RecentReports
+                            .Where(item => string.Equals(item.Currency, currency, StringComparison.OrdinalIgnoreCase))
+                            .ToList();
+                        var releases = RecentEvents
+                            .Where(item => string.Equals(item.Currency, currency, StringComparison.OrdinalIgnoreCase))
+                            .ToList();
+                        var focusCounts = GetFocusCounts(reports).ToList();
+                        var betterCount = CountSignal(releases, "better");
+                        var worseCount = CountSignal(releases, "worse");
+                        var neutralCount = CountSignal(releases, "neutral");
+                        var unscoredCount = releases.Count - betterCount - worseCount - neutralCount;
+
+                        <article class="scorecard-card">
+                            <header class="scorecard-card-header">
+                                <span class="currency-badge">@currency</span>
+                                <span>@reports.Count reports · @releases.Count releases</span>
+                            </header>
+
+                            <div class="scorecard-overview">
+                                <div>
+                                    <span>REPORT FOCUS</span>
+                                    <strong>@reports.Count</strong>
+                                </div>
+                                <div>
+                                    <span>SCORED RELEASES</span>
+                                    <strong>@(betterCount + worseCount + neutralCount)</strong>
+                                </div>
+                                <div class="net-score @(betterCount > worseCount ? "score-positive" : betterCount < worseCount ? "score-negative" : "")">
+                                    <span>NET SURPRISES</span>
+                                    <strong>@(betterCount - worseCount > 0 ? "+" : "")@(betterCount - worseCount)</strong>
+                                </div>
+                            </div>
+
+                            <div class="scorecard-columns">
+                                <section class="scorecard-block">
+                                    <h3>Bank focus</h3>
+                                    @if (focusCounts.Count == 0)
+                                    {
+                                        <p class="scorecard-empty">No tagged focus in available summaries.</p>
+                                    }
+                                    else
+                                    {
+                                        <ul class="focus-list">
+                                            @foreach (var focus in focusCounts)
+                                            {
+                                                <li>
+                                                    <span>@focus.Topic</span>
+                                                    <strong>@focus.Count</strong>
+                                                </li>
+                                            }
+                                        </ul>
+                                    }
+                                </section>
+
+                                <section class="scorecard-block">
+                                    <h3>Releases by category</h3>
+                                    <div class="scorecard-breakdown">
+                                        @foreach (var category in ScoreCategories)
+                                        {
+                                            var categoryReports = GetFocusReportCount(reports, category);
+                                            var categoryReleases = releases
+                                                .Where(item => GetDisplayCategory(item) == category)
+                                                .ToList();
+                                            <div class="scorecard-breakdown-row">
+                                                <strong>@category</strong>
+                                                <span>@categoryReports focus</span>
+                                                <span>@FormatOutcome(categoryReleases)</span>
+                                            </div>
+                                        }
+                                    </div>
+                                </section>
+                            </div>
+
+                            @if (unscoredCount > 0)
+                            {
+                                <p class="scorecard-note">@unscoredCount release(s) had no score because forecast data or an indicator direction was unavailable.</p>
+                            }
+                        </article>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="empty-state">No central-bank reports or past release data are available for this period.</div>
+            }
+        </section>
+
+        <section class="content-grid">
+            <article class="panel events-panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">THE SIGNALS</p>
+                        <h2>Economic releases</h2>
+                    </div>
+                    <span class="result-count">@FilteredEvents.Count() EVENTS</span>
+                </div>
+
+                <div class="filters">
+                    <label class="search-box">
+                        <span class="sr-only">Search events</span>
+                        <span aria-hidden="true">⌕</span>
+                        <input type="search" placeholder="Search indicators..." @bind="SearchText" />
+                    </label>
+                </div>
+
+                @if (Currencies.Any())
+                {
+                    <div class="currency-tabs" role="tablist" aria-label="Currency">
+                        @foreach (var currency in Currencies)
+                        {
+                            <button type="button"
+                                    role="tab"
+                                    aria-selected="@(string.Equals(SelectedCurrency, currency, StringComparison.OrdinalIgnoreCase))"
+                                    class="currency-tab @(string.Equals(SelectedCurrency, currency, StringComparison.OrdinalIgnoreCase) ? "is-selected" : "")"
+                                    @onclick="() => SelectedCurrency = currency">
+                                @currency
+                                <span>@LatestActualEvents.Count(item => string.Equals(item.Currency, currency, StringComparison.OrdinalIgnoreCase))</span>
+                            </button>
+                        }
+                    </div>
+                }
+
+                <div class="signal-legend" aria-label="Release result legend">
+                    <span><i class="legend-dot is-better"></i>Currency-positive vs forecast</span>
+                    <span><i class="legend-dot is-worse"></i>Currency-negative vs forecast</span>
+                    <span><i class="legend-dot is-neutral"></i>In line / unscored</span>
+                </div>
+
+                @if (IsLoading && Events.Count == 0)
+                {
+                    <div class="empty-state">Connecting to the data feed…</div>
+                }
+                else if (FilteredEvents.Any())
+                {
+                    <div class="category-grid">
+                        @foreach (var category in Categories)
+                        {
+                            var categoryEvents = FilteredEvents
+                                .Where(item => GetDisplayCategory(item) == category)
+                                .ToList();
+                            <section class="category-column">
+                                <div class="category-heading">
+                                    <h3>@category</h3>
+                                    <span>@categoryEvents.Count</span>
+                                </div>
+                                @if (categoryEvents.Count == 0)
+                                {
+                                    <p class="category-empty">No releases</p>
+                                }
+                                else
+                                {
+                                    <div class="release-list">
+                                        @foreach (var item in categoryEvents)
+                                        {
+                                            var signal = GetSignal(item);
+                                            <article class="release-card signal-@signal">
+                                                <div class="release-heading">
+                                                    <h4 title="@item.Name">@item.Name</h4>
+                                                    <span class="release-date">@FormatDate(item.Period)</span>
+                                                </div>
+                                                <div class="release-values">
+                                                    <div>
+                                                        <span>ACTUAL</span>
+                                                        <strong aria-label="@SignalDescription(signal, item)">@FormatValue(item.ActualValue, item.Unit)</strong>
+                                                    </div>
+                                                    <div>
+                                                        <span>FORECAST</span>
+                                                        <strong>@FormatValue(item.ForecastValue, item.Unit)</strong>
+                                                    </div>
+                                                    <div>
+                                                        <span>PREVIOUS</span>
+                                                        <strong>@FormatValue(item.PreviousValue, item.Unit)</strong>
+                                                    </div>
+                                                </div>
+                                                <span class="signal-description">@SignalDescription(signal, item)</span>
+                                            </article>
+                                        }
+                                    </div>
+                                }
+                            </section>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="empty-state">
+                        @(Events.Count == 0
+                            ? "No economic events returned yet."
+                            : !LatestActualEvents.Any()
+                                ? "No releases with actual values are available yet."
+                                : "No events match these filters.")
+                    </div>
+                }
+            </article>
+
+            <article class="panel news-panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">POLICY WATCH</p>
+                        <h2>Central bank news</h2>
+                    </div>
+                    <span class="result-count">@News.Count ITEMS</span>
+                </div>
+
+                @if (News.Count == 0)
+                {
+                    <div class="empty-state">
+                        @(IsLoading ? "Loading bank updates…" : "No central-bank news returned yet.")
+                    </div>
+                }
+                else
+                {
+                    <div class="news-list">
+                        @foreach (var item in News.Take(8))
+                        {
+                            <article class="news-item">
+                                <div class="news-meta">
+                                    <span class="currency-badge">@item.Currency</span>
+                                    <span>@FormatDate(item.PublishedAt)</span>
+                                </div>
+                                <h3>
+                                    @if (IsExternalHttpLink(item.Link))
+                                    {
+                                        <a href="@item.Link" target="_blank" rel="noopener noreferrer">@item.Title</a>
+                                    }
+                                    else
+                                    {
+                                        @item.Title
+                                    }
+                                </h3>
+                                <p>@item.Summary</p>
+                            </article>
+                        }
+                    </div>
+                }
+            </article>
+        </section>
+    </main>
+    <footer>EDGE FINDER <span>·</span> DATA FROM YOUR CONNECTED BACKEND</footer>
+</div>
+
+@code {
+    private List<EconomicEvent> Events { get; set; } = [];
+    private List<CentralBankArticle> News { get; set; } = [];
+    private string SearchText { get; set; } = "";
+    private string SelectedCurrency { get; set; } = "";
+    private string? ErrorMessage { get; set; }
+    private DateTimeOffset? LastUpdated { get; set; }
+    private bool IsLoading { get; set; }
+    private bool IsConnected => LastUpdated is not null && ErrorMessage is null;
+    private static readonly string[] Categories = ["Inflation", "Employment", "Growth", "Trade", "Other"];
+    private static readonly string[] ScoreCategories = ["Inflation", "Employment", "Growth", "Trade", "Other"];
+    private static readonly (string Topic, string Category, string[] Terms)[] FocusTopics =
+    [
+        ("Inflation and price stability", "Inflation", ["inflation and price stability"]),
+        ("Interest rates and monetary policy", "", ["interest rates and monetary policy", "monetary-policy discussions"]),
+        ("Economic outlook and growth", "Growth", ["economic outlook and growth"]),
+        ("Employment and labor markets", "Employment", ["employment and labor-market conditions"]),
+        ("Trade and external balance", "Trade", ["trade and external balance"]),
+        ("Financial stability and banking", "", ["financial stability and banking conditions"]),
+        ("Bond-market conditions", "", ["bond-market conditions"])
+    ];
+
+    private IEnumerable<EconomicEvent> LatestActualEvents =>
+        ReleaseSignalCalculator.LatestActuals(Events);
+
+    private IEnumerable<EconomicEvent> FilteredEvents => LatestActualEvents
+        .Where(item => string.Equals(item.Currency, SelectedCurrency, StringComparison.OrdinalIgnoreCase))
+        .Where(item => string.IsNullOrWhiteSpace(SearchText) ||
+            item.Name.Contains(SearchText, StringComparison.OrdinalIgnoreCase) ||
+            GetDisplayCategory(item).Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<EconomicEvent> RecentEvents =>
+        ReleaseSignalCalculator.LatestActuals(
+            Events,
+            DateTimeOffset.Now.AddMonths(-6),
+            DateTimeOffset.Now);
+
+    private IEnumerable<CentralBankArticle> RecentReports => News
+        .Where(item => IsWithinSixMonthWindow(item.PublishedAt));
+
+    private IEnumerable<string> ScorecardCurrencies => RecentReports
+        .Select(item => item.Currency)
+        .Concat(RecentEvents.Select(item => item.Currency))
+        .Where(currency => !string.IsNullOrWhiteSpace(currency))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(currency => currency);
+
+    private string ScoreWindowLabel =>
+        $"{DateTimeOffset.Now.AddMonths(-6).ToString("dd MMM yyyy", CultureInfo.InvariantCulture)} – {DateTimeOffset.Now.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)}";
+
+    private string ReleaseCoverageNote
+    {
+        get
+        {
+            var earliest = RecentEvents
+                .Select(item => ParseDate(item.Period))
+                .Where(date => date.HasValue)
+                .Select(date => date!.Value)
+                .DefaultIfEmpty()
+                .Min();
+            return earliest == default
+                ? "No actual release history is available in this window."
+                : $"The calendar source retains about 90 days; actual releases in this six-month view start {earliest.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)}.";
+        }
+    }
+
+    private IEnumerable<string> Currencies => LatestActualEvents
+        .Select(item => item.Currency)
+        .Where(currency => !string.IsNullOrWhiteSpace(currency))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(currency => currency);
+
+    private int CurrencyCount => Events
+        .Where(item => item.ActualValue is not null)
+        .Select(item => item.Currency)
+        .Where(currency => !string.IsNullOrWhiteSpace(currency))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Count();
+
+    protected override Task OnInitializedAsync() => LoadDashboardAsync();
+
+    private async Task LoadDashboardAsync()
+    {
+        IsLoading = true;
+        ErrorMessage = null;
+        try
+        {
+            var eventsTask = Data.GetEventsAsync();
+            var newsTask = Data.GetNewsAsync();
+            await Task.WhenAll(eventsTask, newsTask);
+            Events = await eventsTask;
+            News = await newsTask;
+            if (!Currencies.Contains(SelectedCurrency, StringComparer.OrdinalIgnoreCase))
+            {
+                SelectedCurrency = Currencies.FirstOrDefault() ?? "";
+            }
+            LastUpdated = DateTimeOffset.Now;
+        }
+        catch (HttpRequestException exception)
+        {
+            ErrorMessage = exception.Message;
+        }
+        catch (System.Text.Json.JsonException exception)
+        {
+            ErrorMessage = $"The API returned data in an unexpected format: {exception.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private static string FormatDate(string? value)
+    {
+        if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var date))
+        {
+            return date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+        }
+
+        return string.IsNullOrWhiteSpace(value) ? "Date unavailable" : value;
+    }
+
+    private static string FormatValue(double? value, string? unit) =>
+        value is null ? "—" : $"{value.Value.ToString("0.##", CultureInfo.InvariantCulture)}{(string.IsNullOrWhiteSpace(unit) ? "" : $" {unit}")}";
+
+    private static bool IsWithinSixMonthWindow(string? value)
+    {
+        var date = ParseDate(value);
+        if (date is null)
+        {
+            return false;
+        }
+
+        var now = DateTimeOffset.Now;
+        return date >= now.AddMonths(-6) && date <= now;
+    }
+
+    private static DateTimeOffset? ParseDate(string? value) =>
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
+            ? date
+            : null;
+
+    private static IEnumerable<(string Topic, int Count)> GetFocusCounts(
+        IReadOnlyCollection<CentralBankArticle> reports) =>
+        FocusTopics
+            .Select(focus => (
+                Topic: focus.Topic,
+                Count: reports.Count(report => ContainsAny(report.Summary, focus.Terms))))
+            .Where(focus => focus.Count > 0)
+            .OrderByDescending(focus => focus.Count)
+            .ThenBy(focus => focus.Topic, StringComparer.Ordinal);
+
+    private static int GetFocusReportCount(
+        IReadOnlyCollection<CentralBankArticle> reports,
+        string category)
+    {
+        var topics = FocusTopics.Where(focus =>
+            focus.Category.Equals(category, StringComparison.OrdinalIgnoreCase));
+        return reports.Count(report => topics.Any(focus => ContainsAny(report.Summary, focus.Terms)));
+    }
+
+    private static int CountSignal(IEnumerable<EconomicEvent> releases, string signal) =>
+        releases.Count(release => GetSignal(release) == signal);
+
+    private static string FormatOutcome(IReadOnlyCollection<EconomicEvent> releases)
+    {
+        if (releases.Count == 0)
+        {
+            return "No releases";
+        }
+
+        var better = CountSignal(releases, "better");
+        var worse = CountSignal(releases, "worse");
+        var neutral = CountSignal(releases, "neutral");
+        var unscored = releases.Count - better - worse - neutral;
+        if (better + worse + neutral == 0)
+        {
+            return $"{unscored} unscored";
+        }
+
+        var outcome = $"{better} better · {worse} worse · {neutral} in line";
+        return unscored > 0 ? $"{outcome} · {unscored} unscored" : outcome;
+    }
+
+    private static string GetDisplayCategory(EconomicEvent item) =>
+        ReleaseSignalCalculator.GetDisplayCategory(item);
+
+    private static string GetSignal(EconomicEvent item) =>
+        ReleaseSignalCalculator.GetSignal(item);
+
+    private static string SignalDescription(string signal, EconomicEvent item) =>
+        ReleaseSignalCalculator.DescribeSignal(signal, item);
+
+    private static bool ContainsAny(string value, params string[] terms) =>
+        terms.Any(term => value.Contains(term, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsExternalHttpLink(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+}

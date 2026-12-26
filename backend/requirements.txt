@@ -1,0 +1,8 @@
+beautifulsoup4
+fastapi
+feedparser
+psycopg[binary]
+python-dotenv
+requests
+sqlmodel
+uvicorn[standard]
