@@ -64,7 +64,7 @@ class CentralBankNewsTests(unittest.TestCase):
     @patch("api.central_bank_news.fetch", return_value=[])
     @patch("api.central_bank_news.FEEDS", {"USD": "https://example.com/feed", "CHF": None})
     @patch("sqlmodel.Session")
-    @patch("data.db.create_db_and_tables")
+    @patch("data.db.create_write_db_and_tables")
     @patch("data.news_store.upsert_central_bank_news", return_value=(0, 0, 0))
     def test_main_saves_results_and_reports_unconfigured_feeds(
         self,
@@ -84,7 +84,7 @@ class CentralBankNewsTests(unittest.TestCase):
         self.assertEqual(data["errors"], {"CHF": "no feed URL set"})
 
     @patch("data.news_store.upsert_central_bank_news", return_value=(1, 0, 0))
-    @patch("data.db.create_db_and_tables")
+    @patch("data.db.create_write_db_and_tables")
     @patch("sqlmodel.Session")
     @patch(
         "api.central_bank_news.fetch",
@@ -116,7 +116,7 @@ class CentralBankNewsTests(unittest.TestCase):
 
         self.assertIn("Policy rate decision", output.getvalue())
         self.assertIn("https://example.com/rate", output.getvalue())
-        mock_store.assert_called_once()
+        mock_store.assert_called()
 
 
 if __name__ == "__main__":

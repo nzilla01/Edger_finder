@@ -4,7 +4,7 @@ The project has a Python data backend and a standalone Blazor WebAssembly dashbo
 
 ## Run the backend
 
-The backend uses `DATABASE_URL` from `backend/.env` for its existing SQLModel database. From PowerShell:
+The backend uses `DATABASE_URL` from `backend/.env` for its primary SQLModel database. Set `DATABASE_URL_SECONDARY` in the ignored `backend/.env.secondary` file (or in the process environment) to also write fetched economic events, central-bank news, and Treasury yields to a second database. API reads continue to use the primary database. Keep both connection strings private. From PowerShell:
 
 ```powershell
 cd backend

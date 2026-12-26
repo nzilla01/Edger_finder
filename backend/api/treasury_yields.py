@@ -83,29 +83,44 @@ def fetch_and_store_treasury_yields() -> tuple[int, int]:
         response.raise_for_status()
         observations.extend(parse_fred_csv(response.text, (series_id,)))
 
-    db.create_db_and_tables()
-    created = 0
-    updated = 0
-    with Session(db.engine) as session:
-        existing_rows = session.exec(
-            select(TreasuryYield).where(TreasuryYield.observation_date >= start_date)
-        ).all()
-        existing = {
-            (row.series_id, row.observation_date): row
-            for row in existing_rows
-        }
+    db.create_write_db_and_tables()
+    observation_values = [
+        (observation.series_id, observation.observation_date, observation.value)
+        for observation in observations
+    ]
+    primary_result = None
+    for database_engine in db.write_engines():
+        created = 0
+        updated = 0
+        with Session(database_engine) as session:
+            existing_rows = session.exec(
+                select(TreasuryYield).where(
+                    TreasuryYield.observation_date >= start_date
+                )
+            ).all()
+            existing = {
+                (row.series_id, row.observation_date): row
+                for row in existing_rows
+            }
 
-        for observation in observations:
-            key = (observation.series_id, observation.observation_date)
-            current = existing.get(key)
-            if current is None:
-                session.add(observation)
-                existing[key] = observation
-                created += 1
-            elif current.value != observation.value:
-                current.value = observation.value
-                updated += 1
+            for series_id, observation_date, value in observation_values:
+                key = (series_id, observation_date)
+                current = existing.get(key)
+                if current is None:
+                    session.add(
+                        TreasuryYield(
+                            series_id=series_id,
+                            observation_date=observation_date,
+                            value=value,
+                        )
+                    )
+                    created += 1
+                elif current.value != value:
+                    current.value = value
+                    updated += 1
 
-        session.commit()
+            session.commit()
+        if primary_result is None:
+            primary_result = (created, updated)
 
-    return created, updated
+    return primary_result

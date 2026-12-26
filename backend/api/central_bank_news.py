@@ -129,7 +129,7 @@ def main(output_path: str | Path | None = None) -> None:
 
     from sqlmodel import Session
 
-    db.create_db_and_tables()
+    db.create_write_db_and_tables()
 
     results = {}
     errors = {}
@@ -156,8 +156,13 @@ def main(output_path: str | Path | None = None) -> None:
     _print_line(f"News results saved to {output}")
 
     articles = [item for items in results.values() for item in items]
-    with Session(db.engine) as session:
-        created, updated, removed = upsert_central_bank_news(session, articles)
+    primary_result = None
+    for database_engine in db.write_engines():
+        with Session(database_engine) as session:
+            result = upsert_central_bank_news(session, articles)
+        if primary_result is None:
+            primary_result = result
+    created, updated, removed = primary_result
     _print_line(
         f"Database: {created} articles created, {updated} updated, {removed} duplicates removed"
     )
