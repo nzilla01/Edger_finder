@@ -26,7 +26,7 @@
             <div>
                 <p class="eyebrow">WEEKLY CURRENCY DIVERGENCE</p>
                 <h1>Currency <span>pair signal.</span></h1>
-                <p class="intro-copy">Compare recent release and policy scores using a fixed weekly cut-off.</p>
+                <p class="intro-copy">Compare release and policy scores using a fixed weekly cut-off.</p>
             </div>
             <button class="refresh-button" @onclick="LoadDashboardAsync" disabled="@IsLoading">
                 <span class="refresh-icon">↻</span>
@@ -52,8 +52,8 @@
                 }
             </span>
             <p>
-                Use releases from the last week; if an indicator had no release, use its latest release up to 35 days old at half score and label it “no new data”.
-                Exclude releases on or after the selected cut-off.
+                Scores use releases dated in the 90 days before the selected week and exclude all events on or after its cut-off.
+                Daily refreshes reload the latest stored data, including revisions to earlier actual figures.
             </p>
         </section>
 
@@ -68,25 +68,19 @@
 
         @if (IsLoading && Events.Count == 0)
         {
-            <p class="pair-loading" role="status">Loading weekly release, policy, and Treasury yield data.</p>
+            <p class="pair-loading" role="status">Loading 90-day release history, policy data, and Treasury yields.</p>
         }
 
         <section class="pair-panel weekly-panel" aria-label="Weekly setups">
             <div class="panel-heading">
                 <div>
-                    <p class="eyebrow">TOP THREE NON-OVERLAPPING PAIRS · RAW GAP ≥ 2</p>
+                    <p class="eyebrow">TOP THREE NON-OVERLAPPING PAIRS</p>
                     <h2>Weekly setups</h2>
                 </div>
                 <span class="result-count">@Analysis.Setups.Count SETUPS</span>
             </div>
             <p class="pair-report-note">
-                Importance is 3 for CPI, core inflation, payrolls, employment change, unemployment rate, GDP, retail sales, and PMI; otherwise 1.
-                Recency weight is 0.5^(age in days ÷ 21). Raw currency score averages available Policy (25), Inflation (15), Employment (15), and Growth (15) categories;
-                at least two are required. Policy is 5 × the newest rated stance before the cut-off.
-                Strength equals the raw currency score clamped to −10..+10. Pair score is half the base-minus-quote strength difference.
-                Only pairs with a raw score gap of at least 2 qualify; up to three non-overlapping setups are shown.
-                A fallback release is scored at 0.5 × its release score and labeled “no new data”.
-                Releases with fewer than three past surprises are not scored.
+                Setups are selected by largest raw currency-score gap. Buy the stronger currency and sell the weaker one; pair names stay in normal market order.
             </p>
 
             <article class="gold-signal-card" aria-label="Gold XAUUSD weekly signal">
@@ -143,7 +137,7 @@
 
             @if (Analysis.Setups.Count == 0)
             {
-                <p class="weekly-empty">No setup this week</p>
+                <p class="weekly-empty">No pairs have two scored currency values for this week.</p>
             }
             else
             {
@@ -191,7 +185,7 @@
         <section class="pair-panel weekly-panel" aria-label="Currency raw scores">
             <div class="panel-heading">
                 <div>
-                    <p class="eyebrow">RAW CURRENCY SCORES · FIXED −10 TO +10 STRENGTH</p>
+                    <p class="eyebrow">RAW SCORES BEFORE DIVERGENCE SCALING</p>
                     <h2>Currency strength ranking</h2>
                 </div>
                 <span class="result-count">8 CURRENCIES · STRONGEST FIRST</span>
@@ -199,7 +193,7 @@
             <p class="pair-report-note">@WindowNote</p>
             <div class="pair-report">
                 <table class="weekly-table weekly-currency-table">
-                    <caption class="sr-only">Eight currencies ranked by raw score with strength limited to minus ten through plus ten</caption>
+                    <caption class="sr-only">Eight currencies ranked by raw score before divergence scaling</caption>
                     <thead>
                         <tr>
                             <th scope="col">Currency</th>
@@ -211,7 +205,6 @@
                             <th scope="col">Raw score</th>
                             <th scope="col">Strength</th>
                             <th scope="col">Actual + forecast releases</th>
-                            <th scope="col">Release status</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -231,19 +224,6 @@
                                 </td>
                                 <td>@FormatScore(currency.Strength)</td>
                                 <td>@currency.ReleaseCount</td>
-                                <td>
-                                    @if (currency.NoNewDataIndicators.Count == 0)
-                                    {
-                                        <span>—</span>
-                                    }
-                                    else
-                                    {
-                                        @foreach (var indicator in currency.NoNewDataIndicators)
-                                        {
-                                            <span class="weak-week-note">@indicator: no new data</span>
-                                        }
-                                    }
-                                </td>
                             </tr>
                         }
                     </tbody>
@@ -251,6 +231,60 @@
             </div>
         </section>
 
+        <section class="pair-panel weekly-panel" aria-label="Ranked weekly currency pairs">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">ALL 28 PAIRS</p>
+                    <h2>Ranked macro divergence</h2>
+                </div>
+                <span class="result-count">@Analysis.Pairs.Count PAIRS · TOP SCORE FIRST</span>
+            </div>
+            <p class="pair-report-note">
+                Currency strength is centered on the median raw score and stretched to −10 through +10. Pair score is half the base-minus-quote strength difference.
+            </p>
+            <div class="pair-report">
+                <table class="weekly-table weekly-pair-table">
+                    <caption class="sr-only">All 28 pairs ranked by weekly divergence score</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Pair</th>
+                            <th scope="col">Raw gap</th>
+                            <th scope="col">Score</th>
+                            <th scope="col">Grade</th>
+                            <th scope="col">Coverage</th>
+                            <th scope="col">Bias</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var pair in Analysis.Pairs)
+                        {
+                            <tr>
+                                <td>@pair.BaseCurrency/@pair.QuoteCurrency</td>
+                                <td>@FormatScore(pair.RawGap)</td>
+                                <td>
+                                    <span class="chip @ScoreClass(pair.Score)" style="@ScoreStyle(pair.Score)">
+                                        @FormatScore(pair.Score)
+                                    </span>
+                                </td>
+                                <td><span class="quality-grade grade-@pair.Grade.ToLowerInvariant()">Grade @pair.Grade</span></td>
+                                <td>@pair.BaseCoverage/4 · @pair.QuoteCoverage/4</td>
+                                <td>
+                                    <span class="bias-label @ScoreClass(pair.Score)" style="@ScoreStyle(pair.Score)">
+                                        @pair.Bias
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="pair-method">
+                Importance is 3 for CPI, core inflation, payrolls, employment change, unemployment rate, GDP, retail sales, and PMI; otherwise 1.
+                Recency weight is 0.5^(age in days ÷ 21). Raw currency score averages available Policy (25), Inflation (15), Employment (15), and Growth (15) categories;
+                at least two are required. Policy is 5 × the newest rated stance before the cut-off.
+                Bias: ≥6 Very bullish; ≥2 Bullish; ≤−6 Very bearish; ≤−2 Bearish; otherwise Neutral.
+            </p>
+        </section>
     </main>
     <footer>EDGE FINDER <span>·</span> WEEKLY MACRO DIVERGENCE, NOT A TRADE RECOMMENDATION</footer>
 </div>
@@ -300,8 +334,9 @@
                 .Select(date => date!.Value)
                 .DefaultIfEmpty()
                 .Min();
-            var window = $"Eligible release lookback: up to 35 days before the selected week; " +
-                $"exclude releases on or after the {Analysis.CutoffUtc.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)} 00:00 UTC cut-off.";
+            var window = $"Lookback: {Analysis.WindowStartUtc.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)} through " +
+                $"{Analysis.CutoffUtc.AddDays(-1).ToString("dd MMM yyyy", CultureInfo.InvariantCulture)}; " +
+                $"cut-off is {Analysis.CutoffUtc.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)} 00:00 UTC.";
 
             return earliestRelease == default
                 ? $"{window} No stored release was found in this lookback."

@@ -76,11 +76,16 @@ public static class ReleaseSignalCalculator
         IReadOnlyCollection<EconomicEvent> allEvents)
     {
         var signal = GetSignal(item);
-        if (signal is not ("better" or "worse" or "neutral"))
+        if (signal == "neutral")
+        {
+            return 0;
+        }
+        if (signal is not ("better" or "worse"))
         {
             return null;
         }
 
+        var surprise = Math.Abs(item.ActualValue!.Value - item.ForecastValue!.Value);
         var releaseDate = ParseDate(item.Period);
         var previousSurprises = releaseDate is null
             ? Array.Empty<double>()
@@ -98,19 +103,8 @@ public static class ReleaseSignalCalculator
                     candidate.Event.ForecastValue.GetValueOrDefault()))
                 .ToArray();
 
-        if (previousSurprises.Length < 3)
-        {
-            return null;
-        }
-
-        if (signal == "neutral")
-        {
-            return 0;
-        }
-
-        var surprise = Math.Abs(item.ActualValue!.Value - item.ForecastValue!.Value);
-        var usual = previousSurprises.Average();
-        var size = usual == 0
+        var usual = previousSurprises.Length < 3 ? 0 : previousSurprises.Average();
+        var size = previousSurprises.Length < 3 || usual == 0
             ? 5
             : Math.Min(10, 5 * surprise / usual);
 
