@@ -89,7 +89,7 @@ allowed_origins = [
     origin.strip()
     for origin in os.getenv(
         "FRONTEND_ORIGINS",
-        "http://localhost:5173,http://localhost:5000,https://localhost:5001",
+        "http://localhost:5173,http://localhost:5000,https://localhost:5001,https://nzilla-edger-finder.onrender.com",
     ).split(",")
     if origin.strip()
 ]

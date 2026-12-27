@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("fontend")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0804d9001d031baf9c84c39aa6756645e4608de8")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+588f9739b24803560b3d084e9eb88f8da9429840")]
 [assembly: System.Reflection.AssemblyProductAttribute("fontend")]
 [assembly: System.Reflection.AssemblyTitleAttribute("fontend")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
