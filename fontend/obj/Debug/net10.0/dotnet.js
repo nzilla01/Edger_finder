@@ -5,7 +5,7 @@ var e=!1;const t=async()=>WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,
   "mainAssemblyName": "fontend",
   "applicationEnvironment": "Development",
   "resources": {
-    "hash": "sha256-5fpDvPkrZgQo/sMont/2I2mOdqm5rseuz1MJQVHp3Uo=",
+    "hash": "sha256-bUiSvt9rVxrmbrMQ/Cw1zbKEFpu3E8STBC49ctsJe5E=",
     "jsModuleNative": [
       {
         "name": "dotnet.native.bbiwzaak48.js"
@@ -1242,16 +1242,16 @@ var e=!1;const t=async()=>WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,
       },
       {
         "virtualPath": "fontend.wasm",
-        "name": "fontend.oqgesiw18k.wasm",
-        "hash": "sha256-QLBvBZPXN+pb6QXtWWLJJNxV4siQL9ywxrFg1iZE5gE=",
+        "name": "fontend.7ss5to7sba.wasm",
+        "hash": "sha256-9y1maE8fG/5L7LuWLdj21oI5wSPMQcoLVmPVW5LhLlg=",
         "cache": "force-cache"
       }
     ],
     "pdb": [
       {
         "virtualPath": "fontend.pdb",
-        "name": "fontend.1rltrfb8oc.pdb",
-        "hash": "sha256-o6VXYCfImDW5mRHr1V5DOrfmDmdpVbYeCITob5nJThE=",
+        "name": "fontend.0k67opkhm7.pdb",
+        "hash": "sha256-EEf4lqKsdo7pFswHzwfVOuKl8y/i9A/3MuCNIXHY/i4=",
         "cache": "force-cache"
       }
     ],
@@ -1268,6 +1268,7 @@ var e=!1;const t=async()=>WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,
   },
   "debugLevel": -1,
   "appsettings": [
+    "../appsettings.Development.json",
     "../appsettings.json"
   ],
   "globalizationMode": "sharded",
