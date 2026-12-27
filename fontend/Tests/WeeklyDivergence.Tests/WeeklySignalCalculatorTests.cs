@@ -13,7 +13,10 @@ public sealed class WeeklySignalCalculatorTests
     {
         var events = new[]
         {
-            Event("CPI", "EUR", "2026-12-20", 102, 101, "Inflation"),
+            Event("CPI", "EUR", "2026-09-20", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-10-20", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-11-20", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-12-20", 102, 100, "Inflation"),
             Event("CPI", "EUR", "2026-12-21", 110, 100, "Inflation"),
             Event("GDP", "EUR", "2026-12-22", 110, 100, "Growth"),
             Event("Retail Sales", "EUR", "2026-09-21", 110, 100, "Growth")
@@ -27,9 +30,79 @@ public sealed class WeeklySignalCalculatorTests
 
         var eur = Assert.Single(analysis.CurrencyScores);
         Assert.Equal(1, eur.ReleaseCount);
-        Assert.Equal(5, eur.CategoryScores["Inflation"]);
+        Assert.Equal(10, eur.CategoryScores["Inflation"]);
         Assert.Null(eur.CategoryScores["Growth"]);
         Assert.Null(eur.RawScore);
+        Assert.Empty(eur.NoNewDataIndicators);
+    }
+
+    [Fact]
+    public void ReleaseScoreRequiresAtLeastThreePastSurprises()
+    {
+        var pastReleases = new[]
+        {
+            Event("CPI", "EUR", "2026-09-14", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-10-14", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-11-14", 101, 100, "Inflation")
+        };
+        var currentRelease = Event("CPI", "EUR", "2026-12-14", 102, 100, "Inflation");
+
+        Assert.Null(ReleaseSignalCalculator.GetReleaseScore(
+            currentRelease,
+            pastReleases.Take(2).Append(currentRelease).ToArray()));
+        Assert.Equal(10, ReleaseSignalCalculator.GetReleaseScore(
+            currentRelease,
+            pastReleases.Append(currentRelease).ToArray()));
+        Assert.Null(ReleaseSignalCalculator.GetReleaseScore(
+            Event("CPI", "EUR", "2026-12-14", 100, 100, "Inflation"),
+            pastReleases.Take(2).Append(
+                Event("CPI", "EUR", "2026-12-14", 100, 100, "Inflation")).ToArray()));
+    }
+
+    [Fact]
+    public void WeeklyFallbackUsesAndLabelsAReleaseExactly35DaysOldAtHalfScore()
+    {
+        var events = new[]
+        {
+            Event("CPI", "EUR", "2026-08-16", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-09-16", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-10-16", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-11-16", 102, 100, "Inflation")
+        };
+
+        var analysis = WeeklySignalCalculator.Calculate(
+            events,
+            Array.Empty<CentralBankArticle>(),
+            Cutoff,
+            ["EUR"]);
+
+        var eur = Assert.Single(analysis.CurrencyScores);
+        Assert.Equal(1, eur.ReleaseCount);
+        Assert.Equal(5, eur.CategoryScores["Inflation"]);
+        Assert.Equal(new[] { "CPI" }, eur.NoNewDataIndicators);
+    }
+
+    [Fact]
+    public void WeeklyFallbackExcludesARelease36DaysOld()
+    {
+        var events = new[]
+        {
+            Event("CPI", "EUR", "2026-08-15", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-09-15", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-10-15", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-11-15", 102, 100, "Inflation")
+        };
+
+        var analysis = WeeklySignalCalculator.Calculate(
+            events,
+            Array.Empty<CentralBankArticle>(),
+            Cutoff,
+            ["EUR"]);
+
+        var eur = Assert.Single(analysis.CurrencyScores);
+        Assert.Equal(0, eur.ReleaseCount);
+        Assert.Null(eur.CategoryScores["Inflation"]);
+        Assert.Empty(eur.NoNewDataIndicators);
     }
 
     [Fact]
@@ -197,7 +270,7 @@ public sealed class WeeklySignalCalculatorTests
     }
 
     [Fact]
-    public void CurrencyRawScoreUsesLatestReleaseImportanceRecencyAndPreCutoffPolicy()
+    public void WeeklyScoreUsesOnlyLatestEligibleReleaseAndPreCutoffPolicy()
     {
         var events = new[]
         {
@@ -228,15 +301,6 @@ public sealed class WeeklySignalCalculatorTests
 
         var analysis = WeeklySignalCalculator.Calculate(events, news, Cutoff, ["EUR"]);
         var eur = Assert.Single(analysis.CurrencyScores);
-        var cpiWeight = 3 * WeeklySignalCalculator.GetRecencyWeight(
-            DateTimeOffset.Parse("2026-12-14T00:00:00Z"),
-            Cutoff);
-        var priceIndexWeight = WeeklySignalCalculator.GetRecencyWeight(
-            DateTimeOffset.Parse("2026-12-07T00:00:00Z"),
-            Cutoff);
-        var expectedInflation =
-            (10 * cpiWeight - 5 * priceIndexWeight) / (cpiWeight + priceIndexWeight);
-        var expectedRaw = (10 * 25 + expectedInflation * 15 + 5 * 15) / 55;
 
         Assert.Equal(3, WeeklySignalCalculator.GetImportance("Core CPI"));
         Assert.Equal(3, WeeklySignalCalculator.GetImportance("Unemployment Rate"));
@@ -244,15 +308,16 @@ public sealed class WeeklySignalCalculatorTests
         Assert.Equal(0.5, WeeklySignalCalculator.GetRecencyWeight(
             Cutoff.AddDays(-21),
             Cutoff), 10);
-        Assert.Equal(3, eur.Coverage);
-        Assert.Equal(5, eur.ReleaseCount);
-        Assert.Equal(expectedInflation, eur.CategoryScores["Inflation"]!.Value, 5);
+        Assert.Equal(2, eur.Coverage);
+        Assert.Equal(3, eur.ReleaseCount);
+        Assert.Equal(10, eur.CategoryScores["Inflation"]);
         Assert.Equal(10, eur.CategoryScores["Policy"]);
-        Assert.Equal(expectedRaw, eur.RawScore!.Value, 5);
+        Assert.Equal(10, eur.RawScore);
+        Assert.Empty(eur.NoNewDataIndicators);
     }
 
     [Fact]
-    public void DivergenceUsesMedianStretchAndHalfStrengthDifference()
+    public void StrengthUsesClampedRawScoreAndPairUsesHalfStrengthDifference()
     {
         var currencies = new[]
         {
@@ -266,17 +331,23 @@ public sealed class WeeklySignalCalculatorTests
         var gbp = strengthened.Single(score => score.Currency == "GBP");
         var aud = strengthened.Single(score => score.Currency == "AUD");
 
-        Assert.Equal(-10, eur.Strength);
-        Assert.Equal(0, gbp.Strength);
-        Assert.Equal(10, aud.Strength);
+        Assert.Equal(1, eur.Strength);
+        Assert.Equal(3, gbp.Strength);
+        Assert.Equal(5, aud.Strength);
 
         var pairs = WeeklySignalCalculator.CalculatePairs(
             strengthened,
             ["EUR", "GBP", "AUD"]);
         var eurAud = Assert.Single(pairs, pair =>
             pair.BaseCurrency == "EUR" && pair.QuoteCurrency == "AUD");
-        Assert.Equal(-10, eurAud.Score);
+        Assert.Equal(-2, eurAud.Score);
         Assert.Equal(-4, eurAud.CategoryDifferences["Policy"]);
+
+        var clamped = WeeklySignalCalculator.CalculateStrengths(
+            [Currency("HIGH", 20, 2), Currency("LOW", -20, 2)],
+            ["HIGH", "LOW"]);
+        Assert.Equal(10, clamped.Single(score => score.Currency == "HIGH").Strength);
+        Assert.Equal(-10, clamped.Single(score => score.Currency == "LOW").Strength);
 
         Assert.Equal("Very bullish", WeeklySignalCalculator.GetBias(6));
         Assert.Equal("Bullish", WeeklySignalCalculator.GetBias(2));
@@ -287,13 +358,25 @@ public sealed class WeeklySignalCalculatorTests
     }
 
     [Fact]
-    public void FullAnalysisCalculatesCurrencyStrengthsAndAllZeroDeviationsStayZero()
+    public void FullAnalysisUsesRawCurrencyStrengths()
     {
         var events = new[]
         {
+            Event("CPI", "EUR", "2026-09-20", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-10-20", 101, 100, "Inflation"),
+            Event("CPI", "EUR", "2026-11-20", 101, 100, "Inflation"),
             Event("CPI", "EUR", "2026-12-20", 102, 100, "Inflation"),
+            Event("Unemployment Rate", "EUR", "2026-09-20", 5, 4, "Employment"),
+            Event("Unemployment Rate", "EUR", "2026-10-20", 5, 4, "Employment"),
+            Event("Unemployment Rate", "EUR", "2026-11-20", 5, 4, "Employment"),
             Event("Unemployment Rate", "EUR", "2026-12-20", 3, 4, "Employment"),
+            Event("CPI", "USD", "2026-09-20", 101, 100, "Inflation"),
+            Event("CPI", "USD", "2026-10-20", 101, 100, "Inflation"),
+            Event("CPI", "USD", "2026-11-20", 101, 100, "Inflation"),
             Event("CPI", "USD", "2026-12-20", 98, 100, "Inflation"),
+            Event("Unemployment Rate", "USD", "2026-09-20", 3, 4, "Employment"),
+            Event("Unemployment Rate", "USD", "2026-10-20", 3, 4, "Employment"),
+            Event("Unemployment Rate", "USD", "2026-11-20", 3, 4, "Employment"),
             Event("Unemployment Rate", "USD", "2026-12-20", 5, 4, "Employment")
         };
         var analysis = WeeklySignalCalculator.Calculate(
@@ -305,17 +388,57 @@ public sealed class WeeklySignalCalculatorTests
         var usd = Assert.Single(analysis.CurrencyScores, score => score.Currency == "USD");
         var pair = Assert.Single(analysis.Pairs);
 
-        Assert.Equal(5, eur.RawScore);
-        Assert.Equal(-5, usd.RawScore);
-        Assert.Equal(10, eur.Strength);
-        Assert.Equal(-10, usd.Strength);
-        Assert.Equal(10, pair.Score);
+        Assert.Equal(7.5, eur.RawScore);
+        Assert.Equal(-7.5, usd.RawScore);
+        Assert.Equal(7.5, eur.Strength);
+        Assert.Equal(-7.5, usd.Strength);
+        Assert.Equal(7.5, pair.Score);
         Assert.Equal("Very bullish", pair.Bias);
 
         var equalStrengths = WeeklySignalCalculator.CalculateStrengths(
             [Currency("EUR", 4, 2), Currency("GBP", 4, 2)],
             ["EUR", "GBP"]);
-        Assert.All(equalStrengths, score => Assert.Equal(0, score.Strength));
+        Assert.All(equalStrengths, score => Assert.Equal(4, score.Strength));
+    }
+
+    [Fact]
+    public void NoSetupsAreReturnedWhenEveryRawGapIsBelowTwo()
+    {
+        var currencies = new[]
+        {
+            Currency("EUR", 1, 2),
+            Currency("GBP", 2, 2)
+        };
+        var strengths = WeeklySignalCalculator.CalculateStrengths(currencies, ["EUR", "GBP"]);
+        var pairs = WeeklySignalCalculator.CalculatePairs(strengths, ["EUR", "GBP"]);
+
+        Assert.Empty(WeeklySignalCalculator.SelectSetups(pairs, strengths, ["EUR", "GBP"]));
+    }
+
+    [Fact]
+    public void CurrencyStrengthChangesDoNotChangeLegacyGoldUsdInput()
+    {
+        var events = new[]
+        {
+            Event("CPI", "USD", "2026-09-20", 101, 100, "Inflation"),
+            Event("CPI", "USD", "2026-10-20", 101, 100, "Inflation"),
+            Event("CPI", "USD", "2026-11-20", 101, 100, "Inflation"),
+            Event("CPI", "USD", "2026-12-20", 102, 100, "Inflation"),
+            Event("GDP", "USD", "2026-09-20", 101, 100, "Growth"),
+            Event("GDP", "USD", "2026-10-20", 101, 100, "Growth"),
+            Event("GDP", "USD", "2026-11-20", 101, 100, "Growth"),
+            Event("GDP", "USD", "2026-12-20", 102, 100, "Growth")
+        };
+
+        var analysis = WeeklySignalCalculator.Calculate(
+            events,
+            Array.Empty<CentralBankArticle>(),
+            Cutoff,
+            ["USD"],
+            YieldSet(0, 0, 0));
+
+        Assert.Equal(10, Assert.Single(analysis.CurrencyScores).Strength);
+        Assert.Equal(0, analysis.GoldSignal.UsdContribution);
     }
 
     [Fact]

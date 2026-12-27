@@ -40,31 +40,40 @@ public static class WeeklySignalCalculator
             .Select(item => (Event: item, Date: ParseDate(item.Period)))
             .Where(item => item.Date is not null && item.Date.Value < cutoffUtc)
             .ToArray();
-        var windowStart = cutoffUtc.AddDays(-90);
-        var windowEvents = eventRows
-            .Where(item => item.Date!.Value >= windowStart)
+        var windowStart = cutoffUtc.AddDays(-35);
+        var legacyGoldWindowEvents = eventRows
+            .Where(item => item.Date!.Value >= cutoffUtc.AddDays(-90))
             .ToArray();
         var eventsBeforeCutoff = eventRows
             .Select(row => row.Event)
             .ToArray();
         var newsRows = news.ToArray();
         var yieldRows = (treasuryYields ?? []).ToArray();
-        var availableCurrencies = currencyOrder
+        var legacyGoldCurrencyScores = currencyOrder
             .Select(currency => CalculateCurrencyScore(
                 currency,
-                windowEvents,
+                legacyGoldWindowEvents,
+                eventsBeforeCutoff,
+                newsRows,
+                cutoffUtc))
+            .ToList();
+        var legacyGoldUsdStrength = CalculateLegacyGoldStrengths(
+                legacyGoldCurrencyScores,
+                currencyOrder)
+            .FirstOrDefault(score => score.Currency == "USD")
+            ?.Strength;
+        var availableCurrencies = currencyOrder
+            .Select(currency => CalculateWeeklyCurrencyScore(
+                currency,
                 eventsBeforeCutoff,
                 newsRows,
                 cutoffUtc))
             .ToList();
         var rankedCurrencies = CalculateStrengths(availableCurrencies, currencyOrder);
         var pairs = CalculatePairs(rankedCurrencies, currencyOrder);
-        var usdStrength = rankedCurrencies
-            .FirstOrDefault(score => score.Currency == "USD")
-            ?.Strength;
         var goldSignal = CalculateGoldSignal(
             yieldRows,
-            usdStrength,
+            legacyGoldUsdStrength,
             cutoffUtc,
             goldWeights);
 
@@ -186,6 +195,25 @@ public static class WeeklySignalCalculator
         IReadOnlyList<string>? currencyOrder = null)
     {
         var scores = currencyScores.ToList();
+        var strengths = scores.Select(score =>
+        {
+            var raw = score.RawScore;
+            return score with
+            {
+                Strength = raw is double value && double.IsFinite(value)
+                    ? Math.Clamp(value, -10, 10)
+                    : null
+            };
+        });
+
+        return RankCurrencies(strengths, currencyOrder ?? CurrencyOrder);
+    }
+
+    private static IReadOnlyList<CurrencyScore> CalculateLegacyGoldStrengths(
+        IEnumerable<CurrencyScore> currencyScores,
+        IReadOnlyList<string> currencyOrder)
+    {
+        var scores = currencyScores.ToList();
         var availableRawScores = scores
             .Where(score => score.RawScore.HasValue)
             .Select(score => score.RawScore!.Value)
@@ -196,7 +224,7 @@ public static class WeeklySignalCalculator
         {
             return RankCurrencies(
                 scores.Select(score => score with { Strength = null }),
-                currencyOrder ?? CurrencyOrder);
+                currencyOrder);
         }
 
         var middle = availableRawScores.Length % 2 == 0
@@ -213,7 +241,7 @@ public static class WeeklySignalCalculator
                     : 10 * (raw - middle) / largestDeviation
         });
 
-        return RankCurrencies(strengths, currencyOrder ?? CurrencyOrder);
+        return RankCurrencies(strengths, currencyOrder);
     }
 
     public static IReadOnlyList<PairScore> CalculatePairs(
@@ -294,7 +322,7 @@ public static class WeeklySignalCalculator
         var setups = new List<WeeklySetup>(setupLimit);
 
         foreach (var pair in pairs
-            .Where(pair => pair.RawGap.HasValue)
+            .Where(pair => pair.RawGap is >= 2)
             .OrderByDescending(pair => pair.RawGap)
             .ThenBy(pair => currencyIndexes.GetValueOrDefault(pair.BaseCurrency, int.MaxValue))
             .ThenBy(pair => currencyIndexes.GetValueOrDefault(pair.QuoteCurrency, int.MaxValue)))
@@ -382,6 +410,128 @@ public static class WeeklySignalCalculator
             .ToArray();
     }
 
+    private static CurrencyScore CalculateWeeklyCurrencyScore(
+        string currency,
+        IReadOnlyCollection<EconomicEvent> eventsBeforeCutoff,
+        IEnumerable<CentralBankArticle> news,
+        DateTimeOffset cutoff)
+    {
+        var weekStart = cutoff.AddDays(-7);
+        var fallbackStart = cutoff.AddDays(-35);
+        var currencyReleases = eventsBeforeCutoff
+            .Where(item => string.Equals(
+                item.Currency,
+                currency,
+                StringComparison.OrdinalIgnoreCase))
+            .Select(item => (Event: item, Date: ParseDate(item.Period)))
+            .Where(row => row.Date is not null)
+            .ToArray();
+        var selectedReleases = new List<(EconomicEvent Event, DateTimeOffset Date, bool IsFallback)>();
+
+        foreach (var group in currencyReleases.GroupBy(
+            row => row.Event.Name,
+            StringComparer.OrdinalIgnoreCase))
+        {
+            var releaseThisWeek = group
+                .Where(row => row.Date!.Value >= weekStart)
+                .OrderByDescending(row => row.Date)
+                .FirstOrDefault();
+            if (releaseThisWeek.Event is not null)
+            {
+                selectedReleases.Add((
+                    releaseThisWeek.Event,
+                    releaseThisWeek.Date!.Value,
+                    false));
+                continue;
+            }
+
+            var latestRelease = group
+                .OrderByDescending(row => row.Date)
+                .First();
+            if (latestRelease.Date!.Value >= fallbackStart)
+            {
+                selectedReleases.Add((
+                    latestRelease.Event,
+                    latestRelease.Date.Value,
+                    true));
+            }
+        }
+
+        var categoryScores = CategoryOrder.ToDictionary(
+            category => category,
+            _ => (double?)null,
+            StringComparer.OrdinalIgnoreCase);
+
+        var newestRatedPolicy = news
+            .Where(article => string.Equals(article.Currency, currency, StringComparison.OrdinalIgnoreCase))
+            .Where(article => article.Stance.HasValue)
+            .Select(article => (Article: article, Date: ParseDate(article.PublishedAt)))
+            .Where(row => row.Date is not null && row.Date.Value < cutoff)
+            .OrderByDescending(row => row.Date)
+            .FirstOrDefault();
+        if (newestRatedPolicy.Article is not null)
+        {
+            categoryScores["Policy"] = newestRatedPolicy.Article.Stance!.Value * 5.0;
+        }
+
+        var noNewDataIndicators = new List<string>();
+        foreach (var category in CategoryOrder.Where(name => name != "Policy"))
+        {
+            var values = selectedReleases
+                .Where(row => ReleaseSignalCalculator.GetDisplayCategory(row.Event) == category)
+                .Select(row =>
+                {
+                    var score = ReleaseSignalCalculator.GetReleaseScore(
+                        row.Event,
+                        eventsBeforeCutoff);
+                    return (
+                        Score: score.HasValue
+                            ? score.Value * (row.IsFallback ? 0.5 : 1.0)
+                            : (double?)null,
+                        Weight: GetImportance(row.Event.Name) * GetRecencyWeight(row.Date, cutoff),
+                        row.IsFallback,
+                        row.Event.Name);
+                })
+                .Where(row => row.Score.HasValue)
+                .ToArray();
+
+            noNewDataIndicators.AddRange(
+                values.Where(row => row.IsFallback).Select(row => row.Name));
+
+            var totalWeight = values.Sum(row => row.Weight);
+            if (totalWeight > 0)
+            {
+                categoryScores[category] =
+                    values.Sum(row => row.Score!.Value * row.Weight) / totalWeight;
+            }
+        }
+
+        var coverage = CategoryWeights.Count(weight => categoryScores[weight.Category].HasValue);
+        var availableWeights = CategoryWeights
+            .Where(weight => categoryScores[weight.Category].HasValue)
+            .ToArray();
+        var rawScore = availableWeights.Length < 2
+            ? (double?)null
+            : availableWeights.Sum(weight =>
+                categoryScores[weight.Category]!.Value * weight.Weight) /
+                availableWeights.Sum(weight => weight.Weight);
+        var releaseCount = selectedReleases.Count(row =>
+            row.Event.ActualValue.HasValue && row.Event.ForecastValue.HasValue);
+
+        return new CurrencyScore(
+            currency,
+            categoryScores,
+            coverage,
+            rawScore,
+            null,
+            releaseCount)
+        {
+            NoNewDataIndicators = noNewDataIndicators
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray()
+        };
+    }
+
     private static CurrencyScore CalculateCurrencyScore(
         string currency,
         IReadOnlyCollection<(EconomicEvent Event, DateTimeOffset? Date)> windowEvents,
@@ -418,7 +568,7 @@ public static class WeeklySignalCalculator
             var values = latestReleases
                 .Where(row => ReleaseSignalCalculator.GetDisplayCategory(row.Event) == category)
                 .Select(row => (
-                    Score: ReleaseSignalCalculator.GetReleaseScore(row.Event, eventsBeforeCutoff),
+                    Score: GetLegacyGoldReleaseScore(row.Event, eventsBeforeCutoff),
                     Date: row.Date,
                     Importance: GetImportance(row.Event.Name)))
                 .Where(row => row.Score.HasValue && row.Date is not null)
@@ -454,6 +604,46 @@ public static class WeeklySignalCalculator
             rawScore,
             null,
             releaseCount);
+    }
+
+    private static double? GetLegacyGoldReleaseScore(
+        EconomicEvent item,
+        IReadOnlyCollection<EconomicEvent> allEvents)
+    {
+        var signal = ReleaseSignalCalculator.GetSignal(item);
+        if (signal == "neutral")
+        {
+            return 0;
+        }
+        if (signal is not ("better" or "worse"))
+        {
+            return null;
+        }
+
+        var releaseDate = ParseDate(item.Period);
+        var previousSurprises = releaseDate is null
+            ? Array.Empty<double>()
+            : allEvents
+                .Where(candidate =>
+                    string.Equals(candidate.Currency, item.Currency, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(candidate.Name, item.Name, StringComparison.OrdinalIgnoreCase))
+                .Where(candidate => candidate.ActualValue.HasValue && candidate.ForecastValue.HasValue)
+                .Select(candidate => (Event: candidate, Date: ParseDate(candidate.Period)))
+                .Where(candidate => candidate.Date is not null && candidate.Date.Value < releaseDate.Value)
+                .OrderByDescending(candidate => candidate.Date)
+                .Take(12)
+                .Select(candidate => Math.Abs(
+                    candidate.Event.ActualValue.GetValueOrDefault() -
+                    candidate.Event.ForecastValue.GetValueOrDefault()))
+                .ToArray();
+
+        var usual = previousSurprises.Length < 3 ? 0 : previousSurprises.Average();
+        var surprise = Math.Abs(item.ActualValue!.Value - item.ForecastValue!.Value);
+        var size = previousSurprises.Length < 3 || usual == 0
+            ? 5
+            : Math.Min(10, 5 * surprise / usual);
+
+        return signal == "better" ? size : -size;
     }
 
     private static IReadOnlyList<CurrencyScore> RankCurrencies(
@@ -602,7 +792,10 @@ public sealed record CurrencyScore(
     int Coverage,
     double? RawScore,
     double? Strength,
-    int ReleaseCount);
+    int ReleaseCount)
+{
+    public IReadOnlyList<string> NoNewDataIndicators { get; init; } = Array.Empty<string>();
+}
 
 public sealed record PairScore(
     string BaseCurrency,
