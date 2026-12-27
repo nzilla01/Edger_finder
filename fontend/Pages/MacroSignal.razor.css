@@ -1,0 +1,211 @@
+.macro-experimental-label {
+    display: inline-flex;
+    margin: 0 0 1rem;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid #d5a840;
+    border-radius: 999px;
+    color: #8d6511;
+    background: #fff8e6;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.macro-news-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 1rem;
+}
+
+.macro-news-card {
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--border, #e1e6eb);
+    border-radius: 0.75rem;
+    background: var(--surface, #fff);
+}
+
+.macro-news-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 0.7rem;
+}
+
+.macro-news-list {
+    display: grid;
+    gap: 0.55rem;
+    margin: 0 0 0.9rem;
+    padding-left: 1rem;
+}
+
+.macro-news-list li {
+    padding-left: 0.1rem;
+}
+
+.macro-news-list time,
+.macro-news-list a,
+.macro-news-list span {
+    display: block;
+}
+
+.macro-news-list time,
+.macro-muted,
+.macro-table small,
+.macro-data-note {
+    color: var(--muted, #687481);
+    font-size: 0.82rem;
+}
+
+.macro-news-list a {
+    color: var(--ink, #17212b);
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.macro-news-list a:hover {
+    text-decoration: underline;
+}
+
+.macro-muted {
+    margin: 0 0 0.8rem;
+}
+
+.macro-priority-label {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.macro-news-card select {
+    width: 100%;
+    min-height: 2.4rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--border, #d5dce3);
+    border-radius: 0.4rem;
+    color: var(--ink, #17212b);
+    background: var(--surface, #fff);
+}
+
+.macro-table-scroll {
+    overflow-x: auto;
+}
+
+.macro-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.macro-table th,
+.macro-table td {
+    min-width: 7rem;
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--border, #e1e6eb);
+    vertical-align: middle;
+}
+
+.macro-table thead th {
+    color: var(--muted, #687481);
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.macro-table tbody th {
+    white-space: nowrap;
+}
+
+.macro-table tbody th small,
+.macro-table td small {
+    display: block;
+    margin-top: 0.2rem;
+}
+
+.macro-score-chip,
+.macro-incomplete {
+    display: inline-flex;
+    padding: 0.35rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.macro-positive {
+    color: #167447;
+    background: #e8f5ed;
+}
+
+.macro-negative {
+    color: #a52c35;
+    background: #fbecee;
+}
+
+.macro-neutral {
+    color: #59636f;
+    background: #eef1f4;
+}
+
+.macro-incomplete {
+    color: #785c1f;
+    background: #fff4d8;
+}
+
+.macro-data-note {
+    margin: 0.75rem 0;
+}
+
+.macro-indicator-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 0.65rem;
+}
+
+.macro-indicator-details {
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--border, #e1e6eb);
+    border-radius: 0.5rem;
+}
+
+.macro-indicator-details summary {
+    cursor: pointer;
+    font-weight: 750;
+}
+
+.macro-indicator-details ul {
+    display: grid;
+    gap: 0.35rem;
+    margin: 0.65rem 0 0;
+    padding-left: 1rem;
+}
+
+.macro-indicator-details li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.8rem;
+}
+
+.macro-present {
+    color: #167447;
+    white-space: nowrap;
+}
+
+.macro-missing {
+    color: #a52c35;
+    white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    .macro-table th,
+    .macro-table td {
+        padding: 0.55rem;
+    }
+
+    .macro-indicator-details li {
+        display: grid;
+    }
+}

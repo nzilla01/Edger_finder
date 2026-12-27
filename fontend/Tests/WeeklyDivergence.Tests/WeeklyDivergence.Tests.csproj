@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\Services\MarketDataClient.cs" Link="Services\MarketDataClient.cs" />
+    <Compile Include="..\..\Services\MacroSignalCalculator.cs" Link="Services\MacroSignalCalculator.cs" />
     <Compile Include="..\..\Services\ReleaseSignalCalculator.cs" Link="Services\ReleaseSignalCalculator.cs" />
     <Compile Include="..\..\Services\WeeklySignalCalculator.cs" Link="Services\WeeklySignalCalculator.cs" />
   </ItemGroup>
