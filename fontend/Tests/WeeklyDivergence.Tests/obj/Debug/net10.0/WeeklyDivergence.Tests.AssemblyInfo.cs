@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("WeeklyDivergence.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+bfb3d28a058a1e2d2c9ae80e99081263b1e5d471")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0804d9001d031baf9c84c39aa6756645e4608de8")]
 [assembly: System.Reflection.AssemblyProductAttribute("WeeklyDivergence.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("WeeklyDivergence.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
