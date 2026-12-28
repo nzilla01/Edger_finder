@@ -11,14 +11,16 @@ from sqlmodel import Session, select
 
 try:
     from ..data import db
+    from ..data.indicator_config import approved_indicator_category
     from ..model.cbdata import CentralBankNews
-    from ..model.data import Indicator
-    from ..model.treasury_yield import TreasuryYield
+    from ..model.data import Indicator, IndicatorRevision
+    from ..model.treasury_yield import TreasuryYield, TreasuryYieldRevision
 except ImportError:
     from data import db
+    from data.indicator_config import approved_indicator_category
     from model.cbdata import CentralBankNews
-    from model.data import Indicator
-    from model.treasury_yield import TreasuryYield
+    from model.data import Indicator, IndicatorRevision
+    from model.treasury_yield import TreasuryYield, TreasuryYieldRevision
 
 
 def _to_camel_case(value: str) -> str:
@@ -38,10 +40,41 @@ class IndicatorResponse(BaseModel):
     category: str
     currency: str
     period: str
+    country: str | None
+    measurement_period: str | None
+    release_date: str | None
+    release_timestamp: str | None
+    frequency: str | None
     actual_value: float | None
     forecast_value: float | None
     previous_value: float | None
+    revised_previous_value: float | None
     unit: str
+    source: str | None
+    source_url: str | None
+    seasonally_adjusted: bool | None
+    annualized: bool | None
+    retrieved_at: str | None
+    revision_status: str | None
+    is_approved: bool
+
+
+class IndicatorRevisionResponse(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+        alias_generator=_to_camel_case,
+        populate_by_name=True,
+    )
+
+    id: int
+    indicator_id: int
+    recorded_at: str
+    actual_value: float | None
+    forecast_value: float | None
+    previous_value: float | None
+    revised_previous_value: float | None
+    source: str | None
+    revision_status: str
 
 
 class CentralBankNewsResponse(BaseModel):
@@ -70,6 +103,24 @@ class TreasuryYieldResponse(BaseModel):
     series_id: str
     observation_date: date
     value: float
+    source: str | None
+    source_url: str | None
+    retrieved_at: str | None
+
+
+class TreasuryYieldRevisionResponse(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+        alias_generator=_to_camel_case,
+        populate_by_name=True,
+    )
+
+    id: int
+    series_id: str
+    observation_date: date
+    value: float
+    recorded_at: str
+    source: str | None
 
 
 @asynccontextmanager
@@ -117,12 +168,41 @@ def list_events(
     statement = select(Indicator)
     if currency and currency.strip():
         statement = statement.where(Indicator.currency == currency.strip().upper())
-    if category and category.strip():
-        statement = statement.where(Indicator.category == category.strip())
 
+    rows = list(
+        session.exec(
+            statement.order_by(Indicator.period.desc(), Indicator.name)
+        ).all()
+    )
+    approved_rows = []
+    for row in rows:
+        approved_category = approved_indicator_category(row.currency, row.name)
+        if approved_category is None:
+            continue
+        if category and category.strip() and approved_category != category.strip():
+            continue
+        row.category = approved_category
+        row.is_approved = True
+        approved_rows.append(row)
+    return approved_rows[:limit]
+
+
+@app.get(
+    "/api/event-revisions/{indicator_id}",
+    response_model=list[IndicatorRevisionResponse],
+    tags=["market data"],
+)
+def list_event_revisions(
+    indicator_id: int,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 100,
+    session: Session = Depends(db.get_session),
+) -> list[IndicatorRevision]:
     return list(
         session.exec(
-            statement.order_by(Indicator.period.desc(), Indicator.name).limit(limit)
+            select(IndicatorRevision)
+            .where(IndicatorRevision.indicator_id == indicator_id)
+            .order_by(IndicatorRevision.recorded_at.desc())
+            .limit(limit)
         ).all()
     )
 
@@ -165,5 +245,27 @@ def list_yields(
                 TreasuryYield.observation_date.desc(),
                 TreasuryYield.series_id,
             ).limit(limit)
+        ).all()
+    )
+
+
+@app.get(
+    "/api/yield-revisions/{series_id}/{observation_date}",
+    response_model=list[TreasuryYieldRevisionResponse],
+    tags=["market data"],
+)
+def list_yield_revisions(
+    series_id: Literal["DGS2", "DGS10", "DFII10"],
+    observation_date: date,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 100,
+    session: Session = Depends(db.get_session),
+) -> list[TreasuryYieldRevision]:
+    return list(
+        session.exec(
+            select(TreasuryYieldRevision)
+            .where(TreasuryYieldRevision.series_id == series_id)
+            .where(TreasuryYieldRevision.observation_date == observation_date)
+            .order_by(TreasuryYieldRevision.recorded_at.desc())
+            .limit(limit)
         ).all()
     )

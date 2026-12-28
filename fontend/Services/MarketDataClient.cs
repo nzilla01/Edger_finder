@@ -40,6 +40,11 @@ public sealed class EconomicEvent
     public string Category { get; set; } = "";
     public string Currency { get; set; } = "";
     public string Period { get; set; } = "";
+    public string? Country { get; set; }
+    public string? MeasurementPeriod { get; set; }
+    public string? ReleaseDate { get; set; }
+    public string? ReleaseTimestamp { get; set; }
+    public string? Frequency { get; set; }
 
     [JsonPropertyName("actualValue")]
     public double? ActualValue { get; set; }
@@ -50,7 +55,17 @@ public sealed class EconomicEvent
     [JsonPropertyName("previousValue")]
     public double? PreviousValue { get; set; }
 
+    [JsonPropertyName("revisedPreviousValue")]
+    public double? RevisedPreviousValue { get; set; }
+
     public string Unit { get; set; } = "";
+    public string? Source { get; set; }
+    public string? SourceUrl { get; set; }
+    public bool? SeasonallyAdjusted { get; set; }
+    public bool? Annualized { get; set; }
+    public string? RetrievedAt { get; set; }
+    public string? RevisionStatus { get; set; }
+    public bool IsApproved { get; set; } = true;
 }
 
 public sealed class CentralBankArticle
@@ -76,4 +91,7 @@ public sealed class TreasuryYieldObservation
     public DateOnly ObservationDate { get; set; }
 
     public double Value { get; set; }
+    public string? Source { get; set; }
+    public string? SourceUrl { get; set; }
+    public string? RetrievedAt { get; set; }
 }

@@ -8,10 +8,10 @@ from sqlmodel import Session, select
 
 try:
     from ..data import db
-    from ..model.treasury_yield import TreasuryYield
+    from ..model.treasury_yield import TreasuryYield, TreasuryYieldRevision
 except ImportError:
     from data import db
-    from model.treasury_yield import TreasuryYield
+    from model.treasury_yield import TreasuryYield, TreasuryYieldRevision
 
 
 FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
@@ -88,6 +88,7 @@ def fetch_and_store_treasury_yields() -> tuple[int, int]:
         (observation.series_id, observation.observation_date, observation.value)
         for observation in observations
     ]
+    retrieved_at = datetime.now(timezone.utc).isoformat()
     primary_result = None
     for database_engine in db.write_engines():
         created = 0
@@ -112,12 +113,35 @@ def fetch_and_store_treasury_yields() -> tuple[int, int]:
                             series_id=series_id,
                             observation_date=observation_date,
                             value=value,
+                            source="Federal Reserve Bank of St. Louis FRED",
+                            source_url=f"https://fred.stlouisfed.org/series/{series_id}",
+                            retrieved_at=retrieved_at,
                         )
                     )
                     created += 1
                 elif current.value != value:
+                    session.add(
+                        TreasuryYieldRevision(
+                            series_id=current.series_id,
+                            observation_date=current.observation_date,
+                            value=current.value,
+                            recorded_at=retrieved_at,
+                            source=current.source,
+                        )
+                    )
                     current.value = value
+                    current.source = "Federal Reserve Bank of St. Louis FRED"
+                    current.source_url = (
+                        f"https://fred.stlouisfed.org/series/{series_id}"
+                    )
+                    current.retrieved_at = retrieved_at
                     updated += 1
+                elif current.source is None:
+                    current.source = "Federal Reserve Bank of St. Louis FRED"
+                    current.source_url = (
+                        f"https://fred.stlouisfed.org/series/{series_id}"
+                    )
+                    current.retrieved_at = retrieved_at
 
             session.commit()
         if primary_result is None:

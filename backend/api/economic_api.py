@@ -7,17 +7,19 @@ import requests
 
 try:
     from ..data import db
+    from ..data.indicator_config import approved_indicator_category, supported_currencies
 except ImportError:
     backend_dir = Path(__file__).resolve().parent.parent
     if str(backend_dir) not in sys.path:
         sys.path.insert(0, str(backend_dir))
     from data import db
+    from data.indicator_config import approved_indicator_category, supported_currencies
 
 
 CALENDAR_URL = "https://biquote.io/api/calendar"
 CALENDAR_COUNTRIES_URL = "https://biquote.io/api/calendar/countries"
 CALENDAR_LIMIT = 500
-TOP_CURRENCIES = ("USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "NZD", "CNY")
+TOP_CURRENCIES = supported_currencies()
 
 
 def fetch_and_store_economic_events(limit: int = 50) -> tuple[int, int, int]:
@@ -41,10 +43,15 @@ def fetch_and_store_economic_events(limit: int = 50) -> tuple[int, int, int]:
             if (
                 event_currency == currency
                 and event.get("type") in (None, "indicator")
+                and approved_indicator_category(
+                    currency,
+                    str(event.get("name") or ""),
+                ) is not None
                 and event_date
                 and start_date.isoformat() <= event_date <= end_date.isoformat()
             ):
                 event["currency"] = currency
+                event.setdefault("country", event.get("countryCode"))
                 events.append(event)
 
     return db.store_events(events)
@@ -78,11 +85,16 @@ def fetch_and_store_economic_event_history(
                 if (
                     event_currency != currency
                     or event.get("type") not in (None, "indicator")
+                    or approved_indicator_category(
+                        currency,
+                        str(event.get("name") or ""),
+                    ) is None
                     or not event_date
                     or not start_date.isoformat() <= event_date <= end_date.isoformat()
                 ):
                     continue
                 event["currency"] = currency
+                event.setdefault("country", event.get("countryCode"))
                 events.append(event)
 
         current_date = month_end + timedelta(days=1)

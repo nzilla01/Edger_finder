@@ -8,14 +8,16 @@ from sqlalchemy.pool import StaticPool
 from api.app import (
     CentralBankNewsResponse,
     IndicatorResponse,
+    IndicatorRevisionResponse,
     TreasuryYieldResponse,
+    list_event_revisions,
     list_events,
     list_news,
     list_yields,
 )
 from api.central_bank_news import to_iso
 from model.cbdata import CentralBankNews
-from model.data import Indicator
+from model.data import Indicator, IndicatorRevision
 from model.treasury_yield import TreasuryYield
 
 
@@ -41,10 +43,31 @@ class ApiTests(unittest.TestCase):
                     category="Inflation",
                     currency="USD",
                     period="2026-12-01",
+                    country="United States",
+                    release_date="2026-12-01",
+                    release_timestamp="2026-12-01T13:30:00Z",
+                    measurement_period="2026-11",
+                    frequency="monthly",
                     actual_value=3.1,
                     forecast_value=3.0,
                     previous_value=2.9,
+                    revised_previous_value=2.8,
                     unit="%",
+                    source="Official source",
+                    source_url="https://example.com/cpi",
+                    seasonally_adjusted=True,
+                    annualized=False,
+                    retrieved_at="2026-12-01T13:31:00+00:00",
+                    revision_status="revised",
+                    is_approved=True,
+                ),
+                Indicator(
+                    name="EIA Crude Oil Imports Change",
+                    category="External",
+                    currency="USD",
+                    period="2026-12-04",
+                    unit="",
+                    is_approved=True,
                 ),
                 Indicator(
                     name="GDP",
@@ -75,7 +98,66 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(response["currency"], "USD")
         self.assertEqual(response["actualValue"], 3.1)
+        self.assertEqual(response["measurementPeriod"], "2026-11")
+        self.assertEqual(response["releaseTimestamp"], "2026-12-01T13:30:00Z")
+        self.assertEqual(response["revisedPreviousValue"], 2.8)
+        self.assertEqual(response["sourceUrl"], "https://example.com/cpi")
+        self.assertTrue(response["isApproved"])
         self.assertIn("forecastValue", response)
+
+    def test_event_endpoint_filters_legacy_rows_outside_current_allowlist(self):
+        self.session.add(
+            Indicator(
+                name="EIA Crude Oil Imports Change",
+                category="External",
+                currency="USD",
+                period="2026-12-04",
+                unit="",
+                is_approved=True,
+            )
+        )
+        self.session.commit()
+
+        events = list_events(limit=10, currency="USD", category=None, session=self.session)
+
+        self.assertNotIn("EIA Crude Oil Imports Change", {event.name for event in events})
+
+    def test_event_revisions_are_exposed_separately_from_current_values(self):
+        event = Indicator(
+            name="Core CPI",
+            category="Inflation",
+            currency="USD",
+            period="2026-12-01",
+            unit="%",
+            is_approved=True,
+        )
+        self.session.add(event)
+        self.session.commit()
+        self.session.refresh(event)
+        self.session.add(
+            IndicatorRevision(
+                indicator_id=event.id,
+                recorded_at="2026-12-02T00:00:00+00:00",
+                actual_value=2.8,
+                forecast_value=2.7,
+                previous_value=2.6,
+                source="BiQuote economic calendar",
+            )
+        )
+        self.session.commit()
+
+        revisions = list_event_revisions(
+            indicator_id=event.id,
+            limit=10,
+            session=self.session,
+        )
+        response = IndicatorRevisionResponse.model_validate(revisions[0]).model_dump(
+            by_alias=True
+        )
+
+        self.assertEqual(response["indicatorId"], event.id)
+        self.assertEqual(response["actualValue"], 2.8)
+        self.assertEqual(response["revisionStatus"], "superseded")
 
     def test_event_endpoint_returns_backfill_batches_over_500_rows(self):
         start = date(2026, 1, 1)

@@ -67,7 +67,7 @@
                 <div>
                     <p class="eyebrow">SIX-MONTH REVIEW · @ScoreWindowLabel</p>
                     <h2>Central-bank focus vs. release results</h2>
-                    <p>Focus is counted from available central-bank report summaries. Net release score is favorable surprises minus unfavorable surprises; neutral, unknown, and missing results are not scored.</p>
+                    <p>Focus is counted from available central-bank report summaries. Release counts compare actuals with forecasts; an above-forecast result is not, by itself, a currency signal.</p>
                     <p class="scorecard-coverage">@ReleaseCoverageNote</p>
                 </div>
             </div>
@@ -105,7 +105,7 @@
                                     <strong>@(betterCount + worseCount + neutralCount)</strong>
                                 </div>
                                 <div class="net-score @(betterCount > worseCount ? "score-positive" : betterCount < worseCount ? "score-negative" : "")">
-                                    <span>NET SURPRISES</span>
+                                    <span>NET RELEASE DIRECTION</span>
                                     <strong>@(betterCount - worseCount > 0 ? "+" : "")@(betterCount - worseCount)</strong>
                                 </div>
                             </div>
@@ -200,8 +200,8 @@
                 }
 
                 <div class="signal-legend" aria-label="Release result legend">
-                    <span><i class="legend-dot is-better"></i>Currency-positive vs forecast</span>
-                    <span><i class="legend-dot is-worse"></i>Currency-negative vs forecast</span>
+                    <span><i class="legend-dot is-better"></i>Above forecast; policy impact depends on context</span>
+                    <span><i class="legend-dot is-worse"></i>Below forecast; policy impact depends on context</span>
                     <span><i class="legend-dot is-neutral"></i>In line / unscored</span>
                 </div>
 
@@ -327,15 +327,15 @@
     private DateTimeOffset? LastUpdated { get; set; }
     private bool IsLoading { get; set; }
     private bool IsConnected => LastUpdated is not null && ErrorMessage is null;
-    private static readonly string[] Categories = ["Inflation", "Employment", "Growth", "Trade", "Other"];
-    private static readonly string[] ScoreCategories = ["Inflation", "Employment", "Growth", "Trade", "Other"];
+    private static readonly string[] Categories = ["Policy", "Inflation", "Employment", "Growth", "External"];
+    private static readonly string[] ScoreCategories = ["Policy", "Inflation", "Employment", "Growth", "External"];
     private static readonly (string Topic, string Category, string[] Terms)[] FocusTopics =
     [
         ("Inflation and price stability", "Inflation", ["inflation and price stability"]),
         ("Interest rates and monetary policy", "", ["interest rates and monetary policy", "monetary-policy discussions"]),
         ("Economic outlook and growth", "Growth", ["economic outlook and growth"]),
         ("Employment and labor markets", "Employment", ["employment and labor-market conditions"]),
-        ("Trade and external balance", "Trade", ["trade and external balance"]),
+        ("Trade and external balance", "External", ["trade and external balance"]),
         ("Financial stability and banking", "", ["financial stability and banking conditions"]),
         ("Bond-market conditions", "", ["bond-market conditions"])
     ];
@@ -498,7 +498,7 @@
             return $"{unscored} unscored";
         }
 
-        var outcome = $"{better} better · {worse} worse · {neutral} in line";
+        var outcome = $"{better} above · {worse} below · {neutral} in line";
         return unscored > 0 ? $"{outcome} · {unscored} unscored" : outcome;
     }
 

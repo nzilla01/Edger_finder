@@ -50,6 +50,7 @@ class EconomicApiHistoryTests(unittest.TestCase):
             if kwargs["params"]["countries"] == "US":
                 return FakeResponse([
                     valid_event,
+                    {**valid_event, "name": "Treasury Auction"},
                     {**valid_event, "currency": "GBP"},
                     {**valid_event, "type": "holiday"},
                     {**valid_event, "time": "2026-06-25T12:00:00Z"},
@@ -71,6 +72,12 @@ class EconomicApiHistoryTests(unittest.TestCase):
             if call.kwargs.get("params", {}).get("countries") == "DE,EU"
         )
         self.assertEqual(eur_request.kwargs["params"]["from"], "2026-06-26")
+        requested_countries = {
+            call.kwargs.get("params", {}).get("countries")
+            for call in mock_get.call_args_list
+            if call.kwargs.get("params", {}).get("countries")
+        }
+        self.assertNotIn("CN", requested_countries)
 
     @patch("api.economic_api.requests.get")
     def test_rejects_reversed_date_range_before_fetching(self, mock_get):

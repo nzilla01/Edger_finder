@@ -23,7 +23,6 @@ FEEDS = {
     "AUD": "https://www.rba.gov.au/rss/rss-cb-media-releases.xml",
     "CHF": None,
     "NZD": None,
-    "CNY": None,
 }
 
 KEYWORDS = (

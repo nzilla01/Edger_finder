@@ -12,12 +12,18 @@ public static class ReleaseSignalCalculator
     [
         "inflation", "CPI", "PCE", "PPI", "HICP", "consumer price",
         "producer price", "price index",
+        "federal funds", "fed funds", "deposit facility", "refinancing", "marginal lending",
+        "bank rate", "policy rate", "overnight rate", "cash rate", "official cash rate",
+        "interest rate",
         "GDP", "gross domestic product", "retail sales", "durable goods",
         "industrial production", "factory orders", "business barometer", "PMI",
         "nonfarm payrolls", "payroll", "employment change", "job creation",
         "new home sales", "housing starts", "trade balance", "exports",
         "earnings", "wage", "building permits", "confidence", "sentiment",
-        "house price", "home price"
+        "house price", "home price", "Tankan", "Shunto", "personal spending",
+        "household consumption", "capacity utilization", "capacity utilisation",
+        "services activity", "business outlook", "business confidence",
+        "exchange rate", "domestic credit"
     ];
 
     public static IEnumerable<EconomicEvent> LatestActuals(
@@ -44,6 +50,12 @@ public static class ReleaseSignalCalculator
             return "unavailable";
         }
 
+        var category = GetSignalCategory(item);
+        if (category is null || category is "Policy" or "Inflation")
+        {
+            return "unscored";
+        }
+
         var higherIsBetter = IsHigherBetter(item.Name);
         if (higherIsBetter is null)
         {
@@ -63,8 +75,8 @@ public static class ReleaseSignalCalculator
 
     public static string DescribeSignal(string signal, EconomicEvent item) => signal switch
     {
-        "better" => $"Currency-positive vs forecast ({(IsHigherBetter(item.Name) == true ? "higher" : "lower")} is favorable)",
-        "worse" => $"Currency-negative vs forecast ({(IsHigherBetter(item.Name) == true ? "higher" : "lower")} is favorable)",
+        "better" => "Above forecast; currency impact depends on policy context",
+        "worse" => "Below forecast; currency impact depends on policy context",
         "neutral" => "In line with forecast",
         "unscored" => "Direction unknown",
         "unavailable" => "Actual or forecast unavailable",
@@ -75,6 +87,11 @@ public static class ReleaseSignalCalculator
         EconomicEvent item,
         IReadOnlyCollection<EconomicEvent> allEvents)
     {
+        if (GetSignalCategory(item) is "Policy" or "Inflation")
+        {
+            return null;
+        }
+
         var signal = GetSignal(item);
         if (signal == "neutral")
         {
@@ -111,6 +128,23 @@ public static class ReleaseSignalCalculator
         return signal == "better" ? size : -size;
     }
 
+    public static string? GetSignalCategory(EconomicEvent item)
+    {
+        if (!item.IsApproved)
+        {
+            return null;
+        }
+
+        return item.Category.Trim().ToLowerInvariant() switch
+        {
+            "policy" or "monetary policy" => "Policy",
+            "inflation" => "Inflation",
+            "employment" => "Employment",
+            "growth" => "Growth",
+            _ => null
+        };
+    }
+
     public static double? GetAverageReleaseScore(
         IEnumerable<EconomicEvent> releases,
         IReadOnlyCollection<EconomicEvent> allEvents)
@@ -140,7 +174,10 @@ public static class ReleaseSignalCalculator
         if (category.Equals("Inflation", StringComparison.OrdinalIgnoreCase)) return "Inflation";
         if (category.Equals("Employment", StringComparison.OrdinalIgnoreCase)) return "Employment";
         if (category.Equals("Growth", StringComparison.OrdinalIgnoreCase)) return "Growth";
-        if (category.Equals("Trade", StringComparison.OrdinalIgnoreCase)) return "Trade";
+        if (category.Equals("Policy", StringComparison.OrdinalIgnoreCase) ||
+            category.Equals("Monetary Policy", StringComparison.OrdinalIgnoreCase)) return "Policy";
+        if (category.Equals("External", StringComparison.OrdinalIgnoreCase)) return "External";
+        if (category.Equals("Trade", StringComparison.OrdinalIgnoreCase)) return "External";
 
         if (category.Equals("Housing", StringComparison.OrdinalIgnoreCase) ||
             category.Equals("Sentiment", StringComparison.OrdinalIgnoreCase))
@@ -212,4 +249,5 @@ public static class ReleaseSignalCalculator
 
     private static bool ContainsAny(string value, params string[] terms) =>
         terms.Any(term => value.Contains(term, StringComparison.OrdinalIgnoreCase));
+
 }

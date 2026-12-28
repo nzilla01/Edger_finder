@@ -19,8 +19,10 @@ The read-only endpoints are:
 
 - `GET /api/health`
 - `GET /api/events?limit=100&currency=USD&category=Inflation`
+- `GET /api/event-revisions/{indicator_id}?limit=100`
 - `GET /api/news?limit=100&currency=USD`
 - `GET /api/yields?before=2026-12-21&series_id=DGS2&limit=2000`
+- `GET /api/yield-revisions/{series_id}/{observation_date}?limit=100`
 
 Event queries accept `limit` values from 1 to 5000; news queries accept 1 to 500; yield queries accept 1 to 2000. Yield `before` dates are exclusive, and `series_id` may be `DGS2`, `DGS10`, or `DFII10`. The frontend origin defaults include `http://localhost:5173`; set `FRONTEND_ORIGINS` to a comma-separated origin list if you use another frontend address.
 
@@ -42,6 +44,10 @@ The ingestion worker refreshes the economic calendar, central-bank news, and dai
 ```
 
 Each job runs immediately at startup and then repeats after the 15-minute interval. Configure Windows Task Scheduler to start this worker at system startup for unattended updates; avoid starting multiple copies. The signal page reads stored results when it loads or when you click **Refresh data**.
+
+Economic-calendar ingestion is scoped to USD, EUR, GBP, JPY, CHF, CAD, AUD, and NZD. It uses the original 14 approved indicator groups per currency, classified in `backend/data/indicator_config.py`; all other calendar events are excluded from collection, storage, and the API. Frequency variants of an approved indicator (such as month-over-month and year-over-year releases) remain distinguishable. The current BiQuote integration queries by country and date, then filters the returned calendar rows locally before database writes.
+
+The `indicator` records include release/source metadata and approval status. Changed actual/forecast/previous values are copied to `indicatorrevision` before the current row is updated. Treasury yields and their revisions are stored separately from economic releases; central-bank articles remain separate policy evidence. Missing measurement periods, frequency, seasonal adjustment, and annualization metadata remain null rather than being inferred. Available economic-release data currently comes from the BiQuote calendar, Treasury series DGS2/DGS10/DFII10 from FRED, and central-bank articles from the configured bank feeds. Official feeds for CHF and NZD are not configured, and the calendar integration does not provide complete economy-specific official time series or structured policy-decision values. Inflation surprises and policy-rate releases are retained as evidence but do not receive a direct positive/negative currency score; release outcomes are shown with a policy-context warning.
 
 ## Central-bank stance and publication dates
 

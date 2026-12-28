@@ -22,7 +22,7 @@ public static class WeeklySignalCalculator
 
     private static readonly string[] HighImportanceTerms =
     [
-        "CPI", "core inflation", "payroll", "employment change",
+        "CPI", "HICP", "core inflation", "payroll", "employment change",
         "unemployment rate", "GDP", "retail sales", "PMI"
     ];
 
@@ -37,6 +37,7 @@ public static class WeeklySignalCalculator
         var currencyOrder = currencies ?? CurrencyOrder;
         var cutoffUtc = cutoff.ToUniversalTime();
         var eventRows = events
+            .Where(item => ReleaseSignalCalculator.GetSignalCategory(item) is not null)
             .Select(item => (Event: item, Date: ParseDate(item.Period)))
             .Where(item => item.Date is not null && item.Date.Value < cutoffUtc)
             .ToArray();
@@ -413,10 +414,30 @@ public static class WeeklySignalCalculator
             categoryScores["Policy"] = newestRatedPolicy.Article.Stance!.Value * 5.0;
         }
 
+        var policyReleaseScores = latestReleases
+            .Where(row => ReleaseSignalCalculator.GetSignalCategory(row.Event) == "Policy")
+            .Select(row => (
+                Score: ReleaseSignalCalculator.GetReleaseScore(row.Event, eventsBeforeCutoff),
+                Date: row.Date,
+                Importance: GetImportance(row.Event.Name)))
+            .Where(row => row.Score.HasValue && row.Date is not null)
+            .Select(row => (
+                Score: row.Score!.Value,
+                Weight: row.Importance * GetRecencyWeight(row.Date!.Value, cutoff)))
+            .ToArray();
+        if (policyReleaseScores.Length > 0)
+        {
+            var rateScore = policyReleaseScores.Sum(row => row.Score * row.Weight) /
+                policyReleaseScores.Sum(row => row.Weight);
+            categoryScores["Policy"] = categoryScores["Policy"] is double newsScore
+                ? (newsScore + rateScore) / 2
+                : rateScore;
+        }
+
         foreach (var category in CategoryOrder.Where(name => name != "Policy"))
         {
             var values = latestReleases
-                .Where(row => ReleaseSignalCalculator.GetDisplayCategory(row.Event) == category)
+                .Where(row => ReleaseSignalCalculator.GetSignalCategory(row.Event) == category)
                 .Select(row => (
                     Score: ReleaseSignalCalculator.GetReleaseScore(row.Event, eventsBeforeCutoff),
                     Date: row.Date,

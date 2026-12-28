@@ -7,12 +7,13 @@ from unittest.mock import Mock, patch
 
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
+from sqlalchemy import text
 
 from api.central_bank_news import main as store_news
 from api.treasury_yields import fetch_and_store_treasury_yields
 from data import db
 from model.cbdata import CentralBankNews
-from model.data import Indicator
+from model.data import Indicator, IndicatorRevision
 from model.treasury_yield import TreasuryYield
 
 
@@ -54,6 +55,114 @@ class DatabaseMirrorTests(unittest.TestCase):
 
         self.assertEqual(result, (1, 0, 0))
         self._assert_rows(Indicator, 1)
+
+    def test_economic_revisions_preserve_superseded_values_and_filter_extras(self):
+        first_event = {
+            "name": "Core CPI",
+            "currency": "USD",
+            "time": "2026-12-24",
+            "actual": 2.8,
+            "forecast": 2.7,
+            "previous": 2.6,
+        }
+        unrelated_event = {
+            "name": "Treasury Auction",
+            "currency": "USD",
+            "time": "2026-12-24",
+            "actual": 4.1,
+        }
+
+        with (
+            patch.object(db, "engine", self.engines[0]),
+            patch.object(db, "secondary_engine", self.engines[1]),
+        ):
+            first_result = db.store_events([first_event, unrelated_event])
+            revised_result = db.store_events([{**first_event, "actual": 3.0}])
+
+        self.assertEqual(first_result, (1, 0, 0))
+        self.assertEqual(revised_result, (0, 1, 0))
+        self._assert_rows(Indicator, 1)
+        self._assert_rows(IndicatorRevision, 1)
+        with Session(self.engines[0]) as session:
+            revision = session.exec(select(IndicatorRevision)).one()
+            current = session.exec(select(Indicator)).one()
+        self.assertEqual(revision.actual_value, 2.8)
+        self.assertEqual(current.actual_value, 3.0)
+        self.assertEqual(current.source, "BiQuote economic calendar")
+        self.assertTrue(current.is_approved)
+
+    def test_pruning_removes_only_unmapped_indicator_rows_from_each_database(self):
+        for database_engine in self.engines:
+            with Session(database_engine) as session:
+                session.add_all(
+                    [
+                        Indicator(
+                            name="Core CPI",
+                            category="Inflation",
+                            currency="USD",
+                            period="2026-12-01",
+                            unit="%",
+                            is_approved=True,
+                        ),
+                        Indicator(
+                            name="Treasury Auction",
+                            category="Other",
+                            currency="USD",
+                            period="2026-12-02",
+                            unit="",
+                            is_approved=False,
+                        ),
+                    ]
+                )
+                session.commit()
+
+        with (
+            patch.object(db, "engine", self.engines[0]),
+            patch.object(db, "secondary_engine", self.engines[1]),
+        ):
+            deleted = db.prune_unapproved_events()
+
+        self.assertEqual(deleted, (1, 1))
+        self._assert_rows(Indicator, 1)
+
+    def test_existing_indicator_table_gets_additive_schema_migration(self):
+        legacy_engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        try:
+            with legacy_engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "CREATE TABLE indicator ("
+                        "id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, "
+                        "category VARCHAR NOT NULL, currency VARCHAR NOT NULL, "
+                        "period VARCHAR NOT NULL, actual_value FLOAT, "
+                        "forecast_value FLOAT, previous_value FLOAT, "
+                        "unit VARCHAR NOT NULL, "
+                        "UNIQUE(name, currency, period))"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO indicator "
+                        "(id, name, category, currency, period, unit) "
+                        "VALUES (1, 'Core PCE', 'Other', 'USD', '2026-12-01', '%'), "
+                        "(2, 'Treasury Auction', 'Other', 'USD', '2026-12-02', '')"
+                    )
+                )
+
+            SQLModel.metadata.create_all(legacy_engine)
+            db._migrate_indicator_columns(legacy_engine)
+
+            with Session(legacy_engine) as session:
+                rows = session.exec(select(Indicator).order_by(Indicator.id)).all()
+            self.assertTrue(rows[0].is_approved)
+            self.assertEqual(rows[0].category, "Inflation")
+            self.assertFalse(rows[1].is_approved)
+        finally:
+            legacy_engine.dispose()
 
     @patch(
         "api.central_bank_news.FEEDS",

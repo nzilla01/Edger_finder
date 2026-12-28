@@ -13,8 +13,8 @@ public sealed class WeeklySignalCalculatorTests
     {
         var events = new[]
         {
-            Event("CPI", "EUR", "2026-12-20", 102, 101, "Inflation"),
-            Event("CPI", "EUR", "2026-12-21", 110, 100, "Inflation"),
+            Event("HICP", "EUR", "2026-12-20", 102, 101, "Inflation"),
+            Event("HICP", "EUR", "2026-12-21", 110, 100, "Inflation"),
             Event("GDP", "EUR", "2026-12-22", 110, 100, "Growth"),
             Event("Retail Sales", "EUR", "2026-09-21", 110, 100, "Growth")
         };
@@ -27,7 +27,7 @@ public sealed class WeeklySignalCalculatorTests
 
         var eur = Assert.Single(analysis.CurrencyScores);
         Assert.Equal(1, eur.ReleaseCount);
-        Assert.Equal(5, eur.CategoryScores["Inflation"]);
+        Assert.Null(eur.CategoryScores["Inflation"]);
         Assert.Null(eur.CategoryScores["Growth"]);
         Assert.Null(eur.RawScore);
     }
@@ -201,14 +201,14 @@ public sealed class WeeklySignalCalculatorTests
     {
         var events = new[]
         {
-            Event("CPI", "EUR", "2026-09-14", 101, 100, "Inflation"),
-            Event("CPI", "EUR", "2026-10-14", 101, 100, "Inflation"),
-            Event("CPI", "EUR", "2026-11-14", 101, 100, "Inflation"),
-            Event("CPI", "EUR", "2026-12-14", 105, 103, "Inflation"),
-            Event("Price Index", "EUR", "2026-12-07", 99, 100, "Inflation"),
+            Event("HICP", "EUR", "2026-09-14", 101, 100, "Inflation"),
+            Event("HICP", "EUR", "2026-10-14", 101, 100, "Inflation"),
+            Event("HICP", "EUR", "2026-11-14", 101, 100, "Inflation"),
+            Event("HICP", "EUR", "2026-12-14", 105, 103, "Inflation"),
+            Event("Services Inflation", "EUR", "2026-12-07", 99, 100, "Inflation"),
             Event("Unemployment Rate", "EUR", "2026-12-14", 3.5, 4.0, "Employment"),
             Event("GDP", "EUR", "2026-12-21", 10, 8, "Growth"),
-            Event("CPI", "EUR", "2026-12-22", 120, 100, "Inflation")
+            Event("HICP", "EUR", "2026-12-22", 120, 100, "Inflation")
         };
         var news = new[]
         {
@@ -228,15 +228,7 @@ public sealed class WeeklySignalCalculatorTests
 
         var analysis = WeeklySignalCalculator.Calculate(events, news, Cutoff, ["EUR"]);
         var eur = Assert.Single(analysis.CurrencyScores);
-        var cpiWeight = 3 * WeeklySignalCalculator.GetRecencyWeight(
-            DateTimeOffset.Parse("2026-12-14T00:00:00Z"),
-            Cutoff);
-        var priceIndexWeight = WeeklySignalCalculator.GetRecencyWeight(
-            DateTimeOffset.Parse("2026-12-07T00:00:00Z"),
-            Cutoff);
-        var expectedInflation =
-            (10 * cpiWeight - 5 * priceIndexWeight) / (cpiWeight + priceIndexWeight);
-        var expectedRaw = (10 * 25 + expectedInflation * 15 + 5 * 15) / 55;
+        var expectedRaw = (10 * 25 + 5 * 15) / 40.0;
 
         Assert.Equal(3, WeeklySignalCalculator.GetImportance("Core CPI"));
         Assert.Equal(3, WeeklySignalCalculator.GetImportance("Unemployment Rate"));
@@ -244,9 +236,10 @@ public sealed class WeeklySignalCalculatorTests
         Assert.Equal(0.5, WeeklySignalCalculator.GetRecencyWeight(
             Cutoff.AddDays(-21),
             Cutoff), 10);
-        Assert.Equal(3, eur.Coverage);
+        Assert.Equal(2, eur.Coverage);
         Assert.Equal(5, eur.ReleaseCount);
-        Assert.Equal(expectedInflation, eur.CategoryScores["Inflation"]!.Value, 5);
+        Assert.Null(eur.CategoryScores["Inflation"]);
+        Assert.Equal(5, eur.CategoryScores["Employment"]);
         Assert.Equal(10, eur.CategoryScores["Policy"]);
         Assert.Equal(expectedRaw, eur.RawScore!.Value, 5);
     }
@@ -291,9 +284,9 @@ public sealed class WeeklySignalCalculatorTests
     {
         var events = new[]
         {
-            Event("CPI", "EUR", "2026-12-20", 102, 100, "Inflation"),
+            Event("GDP", "EUR", "2026-12-20", 102, 100, "Growth"),
             Event("Unemployment Rate", "EUR", "2026-12-20", 3, 4, "Employment"),
-            Event("CPI", "USD", "2026-12-20", 98, 100, "Inflation"),
+            Event("GDP", "USD", "2026-12-20", 98, 100, "Growth"),
             Event("Unemployment Rate", "USD", "2026-12-20", 5, 4, "Employment")
         };
         var analysis = WeeklySignalCalculator.Calculate(
@@ -316,6 +309,55 @@ public sealed class WeeklySignalCalculatorTests
             [Currency("EUR", 4, 2), Currency("GBP", 4, 2)],
             ["EUR", "GBP"]);
         Assert.All(equalStrengths, score => Assert.Equal(0, score.Strength));
+    }
+
+    [Fact]
+    public void OnlyCuratedCurrencyIndicatorsContributeToReleaseSignals()
+    {
+        var supported = Event("Core PCE Price Index", "USD", "2026-12-20", 102, 100, "Inflation");
+        var unsupported = Event("Trade Balance", "USD", "2026-12-20", 200, 100, "Trade");
+        var policyRate = Event("Federal Funds Rate", "USD", "2026-12-20", 4.5, 4.25, "Monetary Policy");
+        var payrolls = Event("Nonfarm Payrolls", "USD", "2026-12-20", 200, 150, "Employment");
+        var growth = Event("GDP", "USD", "2026-12-20", 4, 3, "Growth");
+        var wrongCountryIndicator = Event("CPI", "EUR", "2026-12-20", 102, 100, "Inflation");
+        wrongCountryIndicator.IsApproved = false;
+
+        Assert.Equal("Inflation", ReleaseSignalCalculator.GetSignalCategory(supported));
+        Assert.Null(ReleaseSignalCalculator.GetSignalCategory(unsupported));
+        Assert.Null(ReleaseSignalCalculator.GetSignalCategory(wrongCountryIndicator));
+        Assert.Equal("Employment", ReleaseSignalCalculator.GetSignalCategory(payrolls));
+        Assert.Equal("Policy", ReleaseSignalCalculator.GetSignalCategory(policyRate));
+        Assert.Equal("unscored", ReleaseSignalCalculator.GetSignal(unsupported));
+        Assert.Equal("unscored", ReleaseSignalCalculator.GetSignal(supported));
+        Assert.Equal("unscored", ReleaseSignalCalculator.GetSignal(policyRate));
+        Assert.Null(ReleaseSignalCalculator.GetReleaseScore(supported, [supported]));
+        Assert.Null(ReleaseSignalCalculator.GetReleaseScore(policyRate, [policyRate]));
+        Assert.Equal("Inflation", ReleaseSignalCalculator.GetSignalCategory(
+            Event("HICP", "EUR", "2026-12-20", 2, 1, "Inflation")));
+        Assert.Equal("Policy", ReleaseSignalCalculator.GetSignalCategory(
+            Event("Bank Rate", "GBP", "2026-12-20", 2, 1, "Monetary Policy")));
+        Assert.Equal("Inflation", ReleaseSignalCalculator.GetSignalCategory(
+            Event("National Core CPI", "JPY", "2026-12-20", 2, 1, "Inflation")));
+        Assert.Equal("Policy", ReleaseSignalCalculator.GetSignalCategory(
+            Event("SNB Policy Rate", "CHF", "2026-12-20", 2, 1, "Monetary Policy")));
+        Assert.Equal("Inflation", ReleaseSignalCalculator.GetSignalCategory(
+            Event("CPI-trim", "CAD", "2026-12-20", 2, 1, "Inflation")));
+        Assert.Equal("Inflation", ReleaseSignalCalculator.GetSignalCategory(
+            Event("Trimmed Mean CPI", "AUD", "2026-12-20", 2, 1, "Inflation")));
+        Assert.Equal("Policy", ReleaseSignalCalculator.GetSignalCategory(
+            Event("Official Cash Rate", "NZD", "2026-12-20", 2, 1, "Monetary Policy")));
+
+        var analysis = WeeklySignalCalculator.Calculate(
+            [supported, unsupported, policyRate, growth],
+            Array.Empty<CentralBankArticle>(),
+            Cutoff,
+            ["USD"]);
+        var usd = Assert.Single(analysis.CurrencyScores);
+
+        Assert.Equal(3, usd.ReleaseCount);
+        Assert.Null(usd.CategoryScores["Inflation"]);
+        Assert.Null(usd.CategoryScores["Policy"]);
+        Assert.Equal(5, usd.CategoryScores["Growth"]);
     }
 
     [Fact]
@@ -373,7 +415,8 @@ public sealed class WeeklySignalCalculatorTests
         string date,
         double actual,
         double forecast,
-        string category) =>
+        string category,
+        bool isApproved = true) =>
         new()
         {
             Name = name,
@@ -381,7 +424,8 @@ public sealed class WeeklySignalCalculatorTests
             Period = date,
             ActualValue = actual,
             ForecastValue = forecast,
-            Category = category
+            Category = category,
+            IsApproved = isApproved
         };
 
     private static CurrencyScore Currency(string currency, double rawScore, int coverage)
